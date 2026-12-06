@@ -206,27 +206,6 @@ export const timedHintBank = {
   error: errorHints,
 };
 
-export const syntaxExamples = {
-  loop: {python:'for i in range(n):', c:'for (int i = 0; i < n; ++i) { ... }', java:'for (int i = 0; i < n; ++i) { ... }'},
-  inclusive_loop: {python:'for i in range(1, n + 1):', c:'for (int i = 1; i <= n; ++i) { ... }', java:'for (int i = 1; i <= n; ++i) { ... }'},
-  while: {python:'while condition:', c:'while (condition) { ... }', java:'while (condition) { ... }'},
-  condition: {python:'if condition:', c:'if (condition) { ... }', java:'if (condition) { ... }'},
-  array: {python:'values = [0] * n', c:'int values[MAX_N] = {0};', java:'int[] values = new int[n];'},
-  index: {python:'value = values[i]', c:'int value = values[i];', java:'int value = values[i];'},
-  matrix: {python:'value = table[row][col]', c:'int value = table[row][col];', java:'int value = table[row][col];'},
-  recur: {python:'result = search(i + 1)', c:'int result = search(i + 1);', java:'int result = search(i + 1);'},
-  continue: {python:'if used[i]: continue', c:'if (used[i]) continue;', java:'if (used[i]) continue;'},
-  maximum: {python:'max(x, y)', c:'(x > y ? x : y)', java:'Math.max(x, y)'},
-  minimum: {python:'min(x, y)', c:'(x < y ? x : y)', java:'Math.min(x, y)'},
-  count: {python:'count += 1', c:'count += 1;', java:'count += 1;'},
-  accumulator: {python:'total = 0', c:'int total = 0;', java:'int total = 0;'},
-  append: {python:'path.append(x)', c:'path[length++] = x;', java:'path.add(x);'},
-  pop: {python:'path.pop()', c:'--length;', java:'path.remove(path.size() - 1);'},
-  absolute: {python:'abs(x)', c:'abs(x)', java:'Math.abs(x)'},
-  exponent: {python:'math.exp(x)', c:'exp(x)', java:'Math.exp(x)'},
-  return: {python:'return value', c:'return value;', java:'return value;'},
-};
-
 export function hintChoices(input) {
   const [task] = topics[input.problem];
   const hints = timedHintBank.problems[input.problem];

@@ -9,7 +9,7 @@ const bank = JSON.parse(readFileSync(new URL('../../../algorithm-lab/final-probl
 const input = {problem: 'F06-01-v3', language: 'python', code: 'def sum_to_n(n):\n    return 0',
   execution: 'none', line: null, previous: null};
 const typed = {...input, question: '마지막 숫자 n까지 반복하려면 어떻게 써요?'};
-const loopReply = {reply: '마지막 숫자까지 반복하려면 끝값에 1을 더하세요.', syntaxKey: 'inclusive_loop'};
+const loopReply = {reply: '마지막 숫자까지 반복하려면 끝값에 1을 더하세요.', syntax: 'for i in range(1, n + 1):'};
 const env = name => ({SUPABASE_URL: 'https://practice-db.example', SUPABASE_SERVICE_ROLE_KEY: 'db-fixture',
   ALGOLAB_TIMED_OPENAI_API_KEY: 'openai-fixture'})[name];
 const completion = (id, extra = {}, provider = {}) => Response.json({status: 'completed', ...provider,
@@ -84,31 +84,54 @@ test('each topic offers starter instructions and cycles through code hints witho
   assert.equal(error.syntax, 'if condition:');
 });
 
-test('answers the optional question and supplies a server-authored syntax example', async () => {
-  const question = '배열을 0으로 채우는 구문이 뭐예요?';
-  const reply = '배열을 선언할 때 초기값을 지정하면 됩니다. 반복하기 전에 필요한 크기부터 확인하세요.';
-  const hint = await chooseTimedHint({input: {...input, question, language:'java'}, env,
-    fetcher: async (_url, options) => {
-      const request = JSON.parse(options.body);
-      const context = JSON.parse(request.input);
-      assert.equal(context.question, question);
-      assert.equal(context.language,'java');
-      assert.deepEqual(request.text.format.schema.required, ['id','reply','syntaxKey']);
-      assert.ok(request.text.format.schema.properties.syntaxKey.enum.includes('array'));
-      assert.equal(context.syntax_examples.inclusive_loop, 'for (int i = 1; i <= n; ++i) { ... }');
-      assert.equal(context.syntax_examples.array, 'int[] values = new int[n];');
-      return completion('0', {reply, syntaxKey:'array'}, {model:'gpt-6-luna', service_tier:'default'});
-    }});
-  assert.equal(hint.source, 'openai');
-  assert.equal(hint.answeredQuestion, true);
-  assert.equal(hint.serviceTier, 'default');
-  assert.equal(hint.hint, reply);
-  assert.equal(hint.syntax, 'int[] values = new int[n];');
-  const rejected = await chooseTimedHint({input: {...input, question}, env,
-    fetcher: async () => completion('0', {reply: '가'.repeat(161), syntaxKey:'array'})});
-  assert.equal(rejected.source, 'basic');
-  assert.equal(rejected.answeredQuestion, undefined);
-  assert.equal(rejected.syntax, 'total = 0');
+test('a question keeps its own variable names, bounds, and indentation in the example', async () => {
+  const cases = [
+    {language: 'python', problem: 'F08-02', question: 'next_row부터 cost의 마지막 줄까지 어떻게 반복해요?',
+      reply: 'next_row부터 시작해서 len(cost) 바로 앞까지 반복합니다.',
+      syntax: 'for row in range(next_row, len(cost)):'},
+    {language: 'python', problem: 'F11-03', question: 'if와 return의 들여쓰기는 각각 몇 칸인가요?',
+      reply: '함수 안에서 if는 4칸, 그 안의 return은 8칸 들여씁니다.',
+      syntax: '    if candidate <= current:\n        return 1'},
+    {language: 'c', problem: 'F11-03', question: '같을 때도 포함하는 candidate와 current의 조건은?',
+      reply: 'candidate가 current 이하일 때 실행하려면 <=를 씁니다.',
+      syntax: 'if (candidate <= current) {'},
+    {language: 'java', problem: 'F07-02', question: 'Java 배열 a의 마지막 인덱스와 빈 배열인 경우는요?',
+      reply: 'a가 비어 있지 않으면 마지막 인덱스는 a.length - 1입니다. 빈 배열에는 유효한 인덱스가 없습니다.',
+      syntax: 'if (a.length > 0) {\n    int lastIndex = a.length - 1;\n}'},
+  ];
+  for (const {language, problem, question, reply, syntax} of cases) {
+    const hint = await chooseTimedHint({input: {...input, question, language, problem}, env,
+      fetcher: async (_url, options) => {
+        const request = JSON.parse(options.body);
+        const context = JSON.parse(request.input);
+        assert.equal(context.question, question);
+        assert.equal(context.language, language);
+        assert.deepEqual(request.text.format.schema.required, ['id', 'reply', 'syntax']);
+        assert.equal(context.syntax_examples, undefined);
+        assert.match(request.instructions, /An empty array has no valid index/);
+        assert.match(request.instructions, /positive-length check/);
+        return completion('0', {reply, syntax: syntax.replaceAll('\n', '\r\n') + '\r\n'});
+      }});
+    assert.equal(hint.answeredQuestion, true, question);
+    assert.equal(hint.hint, reply);
+    assert.equal(hint.syntax, syntax);
+  }
+});
+
+test('code examples are bounded and a conceptual answer can omit its example', async () => {
+  const reply = '입력 크기에 따라 반복 횟수가 어떻게 늘어나는지 확인하세요.';
+  const answer = await chooseTimedHint({input: typed, env, fetcher: async () => completion('0', {reply, syntax: ''})});
+  assert.equal(answer.answeredQuestion, true);
+  assert.equal(answer.syntax, '');
+  for (const syntax of ['x'.repeat(121), 'x\n x\n x\n x\n x', '```\nfor i in range(n):\n```']) {
+    const rejected = await chooseTimedHint({input: typed, env, fetcher: async () => completion('0', {reply, syntax})});
+    assert.equal(rejected.source, 'basic');
+    assert.equal(rejected.answeredQuestion, undefined);
+  }
+  const longReply = await chooseTimedHint({input: typed, env,
+    fetcher: async () => completion('0', {reply: '가'.repeat(161), syntax: loopReply.syntax})});
+  assert.equal(longReply.source, 'basic');
+  assert.equal(longReply.syntax, 'total = 0');
 });
 
 test('a configured alternate model still uses its original request settings', async () => {
