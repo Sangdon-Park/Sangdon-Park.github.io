@@ -2,7 +2,7 @@ import {hintChoices, syntaxExamples, timedProblemIds} from './timed-hints.mjs';
 
 export const TIMED_EDITION = '2026-final-coding-practice';
 export {timedProblemIds};
-const defaultModel = 'gpt-4.1-mini';
+const defaultModel = 'gpt-6-luna';
 const dailyBudget = 24_000;
 const actions = new Set(['status', 'start', 'hint', 'finish']);
 const languages = new Set(['python', 'c', 'java']);
@@ -40,6 +40,7 @@ export async function chooseTimedHint({input, env, fetcher = fetch, enabled = tr
   const secret = timedHintKey(env);
   const model = env('ALGOLAB_TIMED_OPENAI_MODEL') || defaultModel;
   if (!enabled || !secret || !/^[\w.-]+$/.test(model)) return answer(fallback, 'basic');
+  const luna = model === 'gpt-6-luna' || model.startsWith('gpt-6-luna-');
 
   const {code, language, execution, line, previous, question} = input;
   const excerpt = code.length <= 3000 ? code : code.slice(0, 2150) + '\n…\n' + code.slice(-750);
@@ -62,6 +63,7 @@ export async function chooseTimedHint({input, env, fetcher = fetch, enabled = tr
       signal: AbortSignal.timeout(question ? 14000 : 9000),
       body: JSON.stringify({
         model, store: false, max_output_tokens: question ? 200 : 48, instructions,
+        ...(luna ? {reasoning: {effort: 'none'}, service_tier: 'fast'} : {}),
         input: JSON.stringify({task, language, code: excerpt, execution, error_line: line, options, previous,
           ...(question ? {question, syntax_examples: questionExamples} : {})}),
         text: {format: {
@@ -77,13 +79,14 @@ export async function chooseTimedHint({input, env, fetcher = fetch, enabled = tr
     const selection = JSON.parse(text);
     const {id} = selection;
     if (result.status === 'completed' && typeof id === 'string' && Object.hasOwn(options, id)) {
-      if (!question) return answer(id, 'openai');
+      const provider = {model: result.model, serviceTier: result.service_tier};
+      if (!question) return {...answer(id, 'openai'), ...provider};
       const reply = typeof selection.reply === 'string' ? selection.reply.trim().replace(/\s+/g, ' ') : '';
       const syntaxKey = selection.syntaxKey;
       const syntax = syntaxKey === 'problem' ? options[id].syntax
         : Object.hasOwn(questionExamples, syntaxKey) ? questionExamples[syntaxKey] : null;
       if (reply && reply.length <= 160 && !reply.includes('```') && syntax) {
-        return {...answer(id, 'openai'), hint: reply, syntax, answeredQuestion: true};
+        return {...answer(id, 'openai'), ...provider, hint: reply, syntax, answeredQuestion: true};
       }
     }
   } catch {

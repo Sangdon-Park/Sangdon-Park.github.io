@@ -9,7 +9,7 @@ const input = {problem: 'F06-01-v3', language: 'python', code: 'def sum_to_n(n):
   execution: 'none', line: null, previous: null};
 const env = name => ({SUPABASE_URL: 'https://practice-db.example', SUPABASE_SERVICE_ROLE_KEY: 'db-fixture',
   ALGOLAB_TIMED_OPENAI_API_KEY: 'openai-fixture'})[name];
-const completion = (id, extra = {}) => Response.json({status: 'completed',
+const completion = (id, extra = {}, provider = {}) => Response.json({status: 'completed', ...provider,
   output: [{type: 'message', content: [{type: 'output_text', text: JSON.stringify({id, ...extra})}]}]});
 
 test('exactly chapters 6–10, problems 1–3; no retired grading editions or challenges', () => {
@@ -25,16 +25,21 @@ test('OpenAI selects a small authored hint without reference answers or identify
     assert.equal(url, 'https://api.openai.com/v1/responses');
     assert.equal(options.headers.Authorization, 'Bearer openai-fixture');
     const payload = JSON.parse(options.body);
+    assert.equal(payload.model, 'gpt-6-luna');
+    assert.deepEqual(payload.reasoning, {effort: 'none'});
+    assert.equal(payload.service_tier, 'fast');
     assert.equal(payload.store, false);
     assert.equal(payload.text.format.strict, true);
     assert.ok(!options.body.includes('sensitive'));
     assert.match(payload.input, /sum_to_n/);
     assert.equal(payload.max_output_tokens, 48);
     calls++;
-    return completion('1');
+    return completion('1', {}, {model: 'gpt-6-luna', service_tier: 'fast'});
   }});
   assert.equal(calls, 1);
   assert.equal(hint.source, 'openai');
+  assert.equal(hint.model, 'gpt-6-luna');
+  assert.equal(hint.serviceTier, 'fast');
   assert.equal(hint.hintId, 1);
   assert.ok(hint.hint.length <= 80 && !/[\r\n`]/.test(hint.hint));
   assert.equal(hint.syntax, 'for i in range(1, n + 1):');
@@ -67,10 +72,11 @@ test('answers the optional question and supplies a server-authored syntax exampl
       assert.ok(request.text.format.schema.properties.syntaxKey.enum.includes('array'));
       assert.equal(context.syntax_examples.inclusive_loop, 'for (int i = 1; i <= n; ++i) { ... }');
       assert.equal(context.syntax_examples.array, 'int[] values = new int[n];');
-      return completion('0', {reply, syntaxKey:'array'});
+      return completion('0', {reply, syntaxKey:'array'}, {model:'gpt-6-luna', service_tier:'default'});
     }});
   assert.equal(hint.source, 'openai');
   assert.equal(hint.answeredQuestion, true);
+  assert.equal(hint.serviceTier, 'default');
   assert.equal(hint.hint, reply);
   assert.equal(hint.syntax, 'int[] values = new int[n];');
   const rejected = await chooseTimedHint({input: {...input, question}, env,
@@ -78,6 +84,20 @@ test('answers the optional question and supplies a server-authored syntax exampl
   assert.equal(rejected.source, 'basic');
   assert.equal(rejected.answeredQuestion, undefined);
   assert.equal(rejected.syntax, 'total = 0');
+});
+
+test('a configured alternate model still uses its original request settings', async () => {
+  const miniEnv = name => name === 'ALGOLAB_TIMED_OPENAI_MODEL' ? 'gpt-4.1-mini' : env(name);
+  const hint = await chooseTimedHint({input, env: miniEnv, fetcher: async (_url, options) => {
+    const request = JSON.parse(options.body);
+    assert.equal(request.model, 'gpt-4.1-mini');
+    assert.equal(request.reasoning, undefined);
+    assert.equal(request.service_tier, undefined);
+    return completion('1', {}, {model: 'gpt-4.1-mini', service_tier: 'default'});
+  }});
+  assert.equal(hint.source, 'openai');
+  assert.equal(hint.model, 'gpt-4.1-mini');
+  assert.equal(hint.serviceTier, 'default');
 });
 
 test('bad model output, 429, and absent configuration all use a labeled basic hint', async () => {
