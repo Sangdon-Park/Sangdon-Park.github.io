@@ -159,6 +159,7 @@ export const syntaxExamples = {
   maximum: {python:'max(x, y)', c:'(x > y ? x : y)', java:'Math.max(x, y)'},
   minimum: {python:'min(x, y)', c:'(x < y ? x : y)', java:'Math.min(x, y)'},
   count: {python:'count += 1', c:'count += 1;', java:'count += 1;'},
+  accumulator: {python:'total = 0', c:'int total = 0;', java:'int total = 0;'},
   append: {python:'path.append(x)', c:'path[length++] = x;', java:'path.add(x);'},
   pop: {python:'path.pop()', c:'--length;', java:'path.remove(path.size() - 1);'},
   absolute: {python:'abs(x)', c:'abs(x)', java:'Math.abs(x)'},

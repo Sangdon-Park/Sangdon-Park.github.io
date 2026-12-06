@@ -139,6 +139,7 @@
 #timed-progress::-webkit-progress-value { background: var(--exam-ink); }
 .timed-progress-counts, .timed-legend { display: flex; gap: 5px 12px; flex-wrap: wrap; }
 .timed-progress-counts { font-size: 12px; font-weight: 650; }
+#timed-score { display: block; margin-top: 7px; font-size: 13px; }
 .timed-legend { margin-top: 8px; color: var(--exam-muted); font-size: 11px; }
 .timed-legend span { display: inline-flex; align-items: center; gap: 4px; }
 .timed-legend span:first-child::before { content: ""; width: 9px; height: 9px; border: 1px solid var(--exam-written-line); border-radius: 2px; background: var(--exam-written); }
@@ -148,6 +149,7 @@
 .timed-mode.editor-expanded .heading { display: flex; margin: 0 0 17px; }
 #timed-question-label { color: var(--exam-muted); line-height: 1.5; font-weight: 700; font-size: 13px; }
 .timed-mode .heading h2 { margin: 3px 0 0; font-size: clamp(22px, 2.4vw, 30px); line-height: 1.3; color: var(--exam-ink); }
+#timed-problem-score { margin: 5px 0 0; font-weight: 700; font-size: 14px; }
 .timed-mode #title:focus { outline: 0; }
 #timed-code-jump { display: none; flex-shrink: 0; padding: 7px 8px; font-size: 11px; }
 .timed-mode .columns { grid-template-columns: minmax(0, 1fr) minmax(0, 1.33fr); gap: clamp(14px, 1.8vw, 24px); }
@@ -162,6 +164,14 @@
 .timed-mode :is(.problem-content h3, #statement) { color: var(--exam-ink); }
 .timed-mode #statement { font-size: 15px; line-height: 1.75; overflow-wrap: anywhere; }
 .timed-mode .problem-content pre { background: var(--exam-panel); color: var(--exam-ink); border-color: var(--exam-panel-line); }
+#timed-example-note { color: var(--exam-muted); font-size: 13px; line-height: 1.55; margin: 0 0 8px; }
+.timed-remaining-examples {
+  color: var(--exam-ink);
+  background: var(--exam-panel);
+  border: 1px solid var(--exam-panel-line);
+  border-radius: 5px;
+  padding: 9px 12px;
+}
 
 .timed-mode .coding {
   position: static;
@@ -309,6 +319,7 @@
 }
 #timed-receipt h2 { font-size: clamp(25px, 4vw, 35px); margin: 0; }
 #timed-receipt p { color: var(--exam-muted); line-height: 1.6; }
+#timed-receipt #timed-receipt-score { color: var(--exam-ink); font-size: 20px; font-weight: 750; }
 #timed-receipt-count { font-weight: 700; }
 #timed-receipt a { font-size: 13px; }
 

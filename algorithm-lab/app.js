@@ -96,12 +96,26 @@ function show(i){
     $('method-title').textContent=UI_EN?'Required approach: bottom-up (iteration)':UI_ES?'Método requerido: de abajo hacia arriba (iteración)':'작성 방식: 바텀업(반복문)';
     $('method-detail').textContent=UI_EN?'Use 1 <= n <= 90. For n=1 return 1. Otherwise set dp[1]=1, dp[2]=2, then loop from 3 to n.':UI_ES?'Usa 1 <= n <= 90. Para n=1 devuelve 1. En otro caso, usa dp[1]=1, dp[2]=2 y un bucle desde 3 hasta n.':'n은 1~90입니다. 1칸은 1가지, 2칸은 2가지입니다. n=1이면 1을 반환하고, 그 외에는 dp[1]=1, dp[2]=2에서 시작해 3부터 반복하세요.';
   }
-  $('examples').replaceChildren();
-  for(const [j,t] of practiceExamplesForProblem(p).entries()){
+  const examples = practiceExamplesForProblem(p);
+  const targetExamples = $('examples');
+  targetExamples.replaceChildren();
+  let remainingExamples = null;
+  if(timedMode){
+    $('example-heading').textContent='입출력 예시 '+examples.length+'개';
+    if(examples.length>3){
+      remainingExamples=document.createElement('details');
+      remainingExamples.className='timed-remaining-examples';
+      const caption=document.createElement('summary');
+      caption.textContent='예시 4~'+examples.length+'번 더 보기';
+      remainingExamples.append(caption);
+    }
+  }
+  for(const [j,t] of examples.entries()){
     const pre=document.createElement('pre');
     pre.textContent=formatProblemExample(p,t,language,view,j+1,UI_EN);
-    $('examples').append(pre);
+    (j>=3&&remainingExamples?remainingExamples:targetExamples).append(pre);
   }
+  if(remainingExamples)targetExamples.append(remainingExamples);
   renderCustomInputs(p);
   if (!timedMode) {
     renderPracticeHints(p);
@@ -143,22 +157,36 @@ function finish(report){
   rememberHintRun(report);
   cloudAttempt(job,report);
   if(timedMode)timedRecordResult(job,report);
-  if(report.error){setResult(report.errorSummary||report.error,'error');for(const [i,detail] of (report.diagnostics||[]).entries())showDiagnostic(detail,job.code,i===0?report.rawError||'':'');return;}
+  if(report.error){
+    const error=report.errorSummary||report.error;
+    setResult(timedMode&&job.mode==='judge'
+      ? timedGradeText(report.passed||0,report.total||problems[job.index].tests.length)+'\n'+error : error,'error');
+    for(const [i,detail] of (report.diagnostics||[]).entries())showDiagnostic(detail,job.code,i===0?report.rawError||'':'');
+    return;
+  }
   const success=report.passed===report.total;
   if(problems[job.index].exercise){const note=document.createElement('p');note.className='notice';note.textContent=T(problems[job.index].chapter<=3?'실행 결과 검사입니다. 자기 코드의 시간 복잡도 설명은 아래 작성란에서 점검하세요.':'실행 결과 검사입니다. 알고리즘 사용 조건과 풀이·경계·복잡도 설명은 아래 작성란과 풀이 예시로 별도 점검하세요.');$('case-results').append(note);}
   for(const r of report.rows){if(timedMode&&!r.public)continue;const row=document.createElement('p');row.textContent=`${r.ok?'✓':'✗'} ${r.public?T('공개 예시'):T('추가 검사')} ${r.number}${r.ok?T(' 통과'):T('\n입력: ')+r.input+'\n'+messageText(r.message)}`;$('case-results').append(row);if(r.diagnostic)showDiagnostic(r.diagnostic,job.code);}
   for(const [i,detail] of (report.diagnostics||[]).entries())showDiagnostic(detail,job.code,i===0?report.compilerLog||'':'');
-  if(job.mode==='sample'){setResult(`${T("예시 ")}${report.passed}/${report.total}${T(" 통과. 전체 검사는 채점하기로 확인하세요.")}`,success?'success':'error');return;}
+  if(job.mode==='sample'){
+    setResult(timedMode ? '공개 예시 '+report.passed+'/'+report.total+'개 통과. 채점하면 '+timedPoints(report.passed/report.total)+'점입니다.'
+      : `${T("예시 ")}${report.passed}/${report.total}${T(" 통과. 전체 검사는 채점하기로 확인하세요.")}`,success?'success':'error');
+    return;
+  }
   if(success){
     saved.passed[answerKey(job.pid)]={code:job.code,passed:report.passed,total:report.total,at:new Date().toISOString()};persist();renderNav();
     const all=!timedMode&&chapterProblems().every(p=>saved.passed[answerKey(p.id)]&&saved.passed[answerKey(p.id)].code===saved.answers[answerKey(p.id)]);
-    setResult(all?(UI_EN?`🎉 Chapter ${chapter}: all ${chapterProblems().length} problems solved! Download your answers in Settings.`:(T("🎉 ")+(chapter)+T("강 ")+(chapterProblems().length)+T("문제를 모두 해결했습니다! 설정에서 답안·결과를 내려받으세요."))):`${T("✅ 통과! ")}${report.passed}/${report.total}${T("개 검사 성공.")}`, 'success');
+    setResult(timedMode?timedGradeText(report.passed,report.total):all?(UI_EN?`🎉 Chapter ${chapter}: all ${chapterProblems().length} problems solved! Download your answers in Settings.`:(T("🎉 ")+(chapter)+T("강 ")+(chapterProblems().length)+T("문제를 모두 해결했습니다! 설정에서 답안·결과를 내려받으세요."))):`${T("✅ 통과! ")}${report.passed}/${report.total}${T("개 검사 성공.")}`, 'success');
     const ordered=chapterProblems(), position=ordered.findIndex(p=>p.id===job.pid);
     const unsolved=p=>!(saved.passed[answerKey(p.id)]&&saved.passed[answerKey(p.id)].code===saved.answers[answerKey(p.id)]);
     const candidate=ordered.slice(position+1).find(unsolved)||ordered.find(unsolved);
     const next=problems.indexOf(candidate);
     if(!timedMode&&next>=0){$('next').hidden=false;$('next').onclick=()=>moveToProblem(next);}
-  }else{delete saved.passed[answerKey(job.pid)];persist();renderNav();setResult(`${T("다시 도전해 보세요. ")}${report.passed}/${report.total}${T(timedMode?"개 검사 통과. 코드를 수정하고 다시 채점하세요.":"개 검사 통과. 아래에서 실패한 입력과 반환값을 확인하세요.")}`,'error');}
+  }else{
+    delete saved.passed[answerKey(job.pid)];persist();renderNav();
+    setResult(timedMode?timedGradeText(report.passed,report.total)+'\n아래에서 통과하지 못한 예시를 확인하세요.'
+      : `${T("다시 도전해 보세요. ")}${report.passed}/${report.total}${T("개 검사 통과. 아래에서 실패한 입력과 반환값을 확인하세요.")}`,'error');
+  }
 }
 $('code').addEventListener('input',()=>{invalidateCustomResult();saved.answers[answerKey(problems[index].id)]=$('code').value;persist();renderNav();cloudDraft(problems[index].id,language,$('code').value);});
 $('custom-run').onclick=()=>run('custom');

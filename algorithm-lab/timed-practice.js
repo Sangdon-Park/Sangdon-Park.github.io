@@ -9,7 +9,19 @@ const timed = {
 function timedProblems(bank) {
   return bank.filter(p => p.finalExam && !p.retired && p.chapter >= 6 && p.chapter <= 10
     && Number.isInteger(p.examOrder) && p.examOrder >= 1 && p.examOrder <= 3)
-    .sort((a, b) => a.chapter - b.chapter || a.examOrder - b.examOrder);
+    .sort((a, b) => a.chapter - b.chapter || a.examOrder - b.examOrder)
+    .map(p => {
+      const tests = [...p.tests];
+      const seen = new Set(tests.map(test => JSON.stringify(test.args)));
+      for (const example of p.practiceExamples || []) {
+        const key = JSON.stringify(example.args);
+        if (seen.has(key)) continue;
+        tests.push(example);
+        seen.add(key);
+      }
+      const publicTests = tests.map(test => ({...test, public: true}));
+      return {...p, tests: publicTests, practiceExamples: publicTests};
+    });
 }
 
 function timedNow() {
@@ -111,11 +123,41 @@ function timedAnswerKey(id, lang) {
   return lang === 'python' ? id : lang + ':' + id;
 }
 
+function timedResult(p, lang) {
+  const key = timedAnswerKey(p.id, lang);
+  const code = saved.answers[key];
+  if (typeof code !== 'string') return null;
+  for (const record of [saved.timedResults?.[key], saved.passed[key]]) {
+    if (record?.code === code && Number.isInteger(record.passed) && Number.isInteger(record.total)
+        && record.total > 0 && record.passed >= 0 && record.passed <= record.total) return record;
+  }
+  return null;
+}
+
 function timedSolved(p, languages = timedLanguages) {
   return languages.some(lang => {
-    const key = timedAnswerKey(p.id, lang);
-    return saved.passed[key]?.code !== undefined && saved.passed[key].code === saved.answers[key];
+    const record = timedResult(p, lang);
+    return record && record.passed === record.total;
   });
+}
+
+function timedRatio(p) {
+  return Math.max(0, ...timedLanguages.map(lang => {
+    const record = timedResult(p, lang);
+    return record ? record.passed / record.total : 0;
+  }));
+}
+
+function timedPoints(ratio) {
+  return Math.round(1000 * ratio) / 10;
+}
+
+function timedTotalScore() {
+  return timedPoints(problems.reduce((total, p) => total + timedRatio(p), 0) / problems.length);
+}
+
+function timedGradeText(passed, total) {
+  return passed + '/' + total + '개 통과 · ' + timedPoints(passed / total) + '점 / 100점';
 }
 
 function timedHasAnswer(p, lang) {
@@ -154,7 +196,7 @@ function timedRefreshProgress() {
   let solved = 0;
   for (const [i, p] of problems.entries()) {
     const passed = timedSolved(p);
-    const answered = passed || timedLanguages.some(lang => timedHasAnswer(p, lang));
+    const answered = passed || timedLanguages.some(lang => timedResult(p, lang) || timedHasAnswer(p, lang));
     if (answered) written++;
     if (passed) solved++;
     const button = nav.children[i];
@@ -166,6 +208,14 @@ function timedRefreshProgress() {
   }
   const p = problems[index];
   timedText('timed-question-label', '문제 ' + (index + 1) + ' / 15 · ' + p.chapter + '장 ' + p.examOrder + '번');
+  const record = timedResult(p, language);
+  const score = $('timed-problem-score');
+  score.hidden = !record;
+  if (record) timedText('timed-problem-score', (record.total === p.tests.length ? '' : '이전 채점 · ')
+    + timedGradeText(record.passed, record.total));
+  const totalScore = '총점 ' + timedTotalScore() + '점 / 100점';
+  timedText('timed-score', totalScore);
+  timedText('timed-receipt-score', totalScore);
   $('timed-progress').value = written;
   timedText('timed-answered', written + ' / 15 작성');
   timedText('timed-solved', solved + ' / 15 해결');
@@ -226,10 +276,9 @@ function timedUpdateFullscreen(active) {
 function timedReviewResult() {
   if (!timedMode || timedPhase() !== 'complete' || !timed.reviewing) return;
   const p = problems[index];
-  const key = timedAnswerKey(p.id, language);
-  const record = saved.timedResults?.[key];
-  if (record && record.code === saved.answers[key]) {
-    setResult('저장된 채점 결과 · ' + record.passed + ' / ' + record.total + '개 통과',
+  const record = timedResult(p, language);
+  if (record) {
+    setResult('저장된 채점 결과 · ' + timedGradeText(record.passed, record.total),
       record.passed === record.total ? 'success' : '');
   } else {
     setResult(timedHasAnswer(p, language) ? '현재 답안의 채점 기록이 없습니다.' : '이 언어로 작성한 답안이 없습니다.');
@@ -390,22 +439,24 @@ function timedRecordResult(attempt, report) {
     at: new Date().toISOString(),
   }};
   persist();
+  timedRefreshProgress();
 }
 
 function timedDownload() {
   const answers = problems.map(p => ({
-    problem: p.displayId, title: p.title, solved: timedSolved(p),
+    problem: p.displayId, title: p.title, solved: timedSolved(p), score: timedPoints(timedRatio(p)),
     answers: Object.fromEntries(timedLanguages.flatMap(lang => {
       const key = timedAnswerKey(p.id, lang);
       const code = saved.answers[key];
       if (typeof code !== 'string') return [];
-      const tested = saved.timedResults?.[key];
-      return [[lang, {code, result: tested?.code === code ? {passed: tested.passed, total: tested.total, at: tested.at} : null}]];
+      const tested = timedResult(p, lang);
+      return [[lang, {code, result: tested ? {passed: tested.passed, total: tested.total, at: tested.at,
+        score: timedPoints(tested.passed / tested.total)} : null}]];
     })),
   }));
   const file = new Blob([JSON.stringify({
     practice: '2시간 실전 연습', student: saved.student, run: timed.run,
-    solved: answers.filter(p => p.solved).length, total: 15, answers,
+    solved: answers.filter(p => p.solved).length, total: 15, score: timedTotalScore(), answers,
   }, null, 2)], {type: 'application/json'});
   const url = URL.createObjectURL(file);
   const link = document.createElement('a');
@@ -422,6 +473,8 @@ function initTimedPractice() {
   document.querySelector('main > aside').prepend($('timed-navigation-template').content.cloneNode(true));
   $('timed-panel').hidden = $('timed-hint-panel').hidden = false;
   $('timed-question-label').hidden = $('timed-question-footer').hidden = false;
+  $('timed-example-note').hidden = false;
+  $('sample').textContent = '▷ 공개 예시 모두 실행';
   $('timed-code-jump').hidden = false;
   $('timed-code-jump').onclick = () => document.querySelector('.coding').scrollIntoView({block: 'start'});
   document.querySelector('#timed-panel .timed-run-actions').append($('cloud-logout'));

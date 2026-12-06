@@ -13,6 +13,7 @@ const localClassroom = 'https://tltrbkttwzvwghaplurl.supabase.co/functions/v1/al
 const questionIds = ['6-1', '6-2', '6-3', '7-1', '7-2', '7-3', '8-1', '8-2', '8-3', '9-1',
   '9-2', '9-3', '10-1', '10-2', '10-3'];
 const answer = 'def sum_to_n(n):\n    return n * (n + 1) // 2';
+const partialAnswer = 'def sum_to_n(n):\n    return n';
 const hintQuestion = '배열을 0으로 초기화하려면 어떻게 써요?';
 const hintReply = '리스트에 0을 넣고 곱셈으로 필요한 만큼 반복하면 됩니다.';
 
@@ -82,7 +83,10 @@ async function run() {
     await context.route('**/js/site-analytics.js*', route => route.fulfill({contentType: 'text/javascript', body: ''}));
     if (!process.env.ALGOLAB_REAL_WORKER) {
       await context.route(/\/algorithm-lab\/worker\.js\?/, route => route.fulfill({contentType: 'text/javascript', body:
-        'postMessage({type:"ready"}); onmessage=({data})=>postMessage({type:"result",token:data.token,report:{passed:data.cases.length,total:data.cases.length,rows:[]}});'}));
+        'postMessage({type:"ready"}); onmessage=({data})=>{' +
+        'const partial=data.code===' + JSON.stringify(partialAnswer) + ';' +
+        'const rows=data.cases.map((t,i)=>({number:i+1,public:t.public,ok:!partial||i<2,input:String(t.args[0])}));' +
+        'postMessage({type:"result",token:data.token,report:{passed:rows.filter(r=>r.ok).length,total:rows.length,rows}});};'}));
     }
     await page.clock.install({time: new Date(now)});
     const advance = async ms => {
@@ -131,6 +135,14 @@ async function run() {
     assert.equal(await page.locator('#chapter').isVisible(), false);
     assert.deepEqual(await page.locator('#timed-questions button').evaluateAll(buttons =>
       buttons.map(button => button.title.split(' · ')[0])), questionIds);
+    assert.deepEqual(await page.evaluate(() => ({
+      count: problems.reduce((total, p) => total + p.tests.length, 0),
+      exact: problems.every(p => practiceExamplesForProblem(p) === p.tests && p.tests.every(t => t.public)),
+    })), {count:113, exact:true});
+    assert.equal(await page.locator('#example-heading').innerText(), '입출력 예시 8개');
+    assert.equal(await page.locator('#examples pre').count(), 8);
+    await page.locator('.timed-remaining-examples summary').click();
+    assert.equal(await page.locator('#examples pre').last().isVisible(), true);
     assert.equal(await question(1).getAttribute('aria-current'), 'step');
     await question(15).click();
     assert.match(await page.locator('#timed-question-label').innerText(), /문제 15 \/ 15 · 10장 3번/);
@@ -191,8 +203,23 @@ async function run() {
     assert.equal(await page.evaluate(() => getCode()), answer);
     assert.notEqual(await page.locator('#timed-clock').innerText(), '02:00:00');
     await page.locator('#judge:enabled').waitFor({timeout: 180_000});
+    await page.evaluate(code => editor.setValue(code), partialAnswer);
+    await page.locator('#sample').click();
+    await page.waitForFunction(() => document.getElementById('result').textContent.includes('공개 예시 2/8개 통과'));
+    assert.equal(await page.locator('#case-results p').count(), 8);
+    assert.equal(await page.locator('#timed-problem-score').isVisible(), false);
+    assert.equal(await page.locator('#timed-score').innerText(), '총점 0점 / 100점');
+    await page.locator('#judge').click();
+    await page.waitForFunction(() => document.getElementById('timed-problem-score').textContent.includes('25점 / 100점'));
+    assert.equal(await page.locator('#timed-score').innerText(), '총점 1.7점 / 100점');
+    await question(2).click();
+    await question(1).click();
+    assert.equal(await page.locator('#timed-problem-score').innerText(), '2/8개 통과 · 25점 / 100점');
+    await page.evaluate(code => editor.setValue(code), answer);
     await page.locator('#judge').click();
     await page.waitForFunction(() => document.querySelector('#timed-solved').textContent === '1 / 15 해결');
+    assert.equal(await page.locator('#timed-problem-score').innerText(), '8/8개 통과 · 100점 / 100점');
+    assert.equal(await page.locator('#timed-score').innerText(), '총점 6.7점 / 100점');
     assert.match(await question(1).getAttribute('aria-label'), /채점 통과$/);
     await page.setViewportSize({width: 390, height: 844});
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2));
@@ -214,6 +241,9 @@ async function run() {
     const report = JSON.parse(await fs.readFile(await (await download).path(), 'utf8'));
     assert.equal(report.total, 15);
     assert.equal(report.solved, 1);
+    assert.equal(report.score, 6.7);
+    assert.equal(report.answers[0].score, 100);
+    assert.equal(report.answers[0].answers.python.result.score, 100);
     assert.equal(report.answers[0].answers.python.code, answer);
     await page.locator('#timed-review').click();
     assert.match(await page.locator('#result').innerText(), /저장된 채점 결과/);

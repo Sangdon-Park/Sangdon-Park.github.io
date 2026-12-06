@@ -5,9 +5,11 @@
 The student entry is `/algorithm-lab/?mode=timed`. Each account gets one
 two-hour session for the current activity. Practice includes problems 1–3 in
 Chapters 6–10, including the archived 6-1 and 7-1 definitions. Code and test
-results are saved locally per account and can be exported. The browser runs the
-same Python, C, and Java tests as the regular lab. The server stores the start,
-deadline, completion time, and hint usage for the timed session.
+results are saved locally per account and can be exported. Each timed problem
+publishes the same cases used for sample runs and grading. Each case counts
+equally within its problem, and each problem counts equally toward the
+100-point total. The browser runs Python, C, or Java locally. The server
+stores the start, deadline, completion time, and hint usage for the timed session.
 
 Set `ALGOLAB_TIMED_OPENAI_API_KEY` in the project's Edge Function secrets.
 `ALGOLAB_TIMED_OPENAI_MODEL` defaults to `gpt-4.1-mini`. OpenAI receives an excerpt
