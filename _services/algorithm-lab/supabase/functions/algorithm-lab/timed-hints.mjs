@@ -145,6 +145,10 @@ const errorHints = tip('오류로 표시된 줄과 바로 앞 줄부터 보세�
   'if condition:', 'if (condition) { ... }');
 
 export const timedProblemIds = Object.freeze(Object.keys(topics));
+export const timedHintBank = {
+  problems: Object.fromEntries(Object.entries(topics).map(([id, [, ...hints]]) => [id, hints])),
+  error: errorHints,
+};
 
 export const syntaxExamples = {
   loop: {python:'for i in range(n):', c:'for (int i = 0; i < n; ++i) { ... }', java:'for (int i = 0; i < n; ++i) { ... }'},
@@ -168,8 +172,9 @@ export const syntaxExamples = {
 };
 
 export function hintChoices(input) {
-  const [task, ...list] = topics[input.problem];
-  if (input.execution === 'error') list.push(errorHints);
+  const [task] = topics[input.problem];
+  const hints = timedHintBank.problems[input.problem];
+  const list = input.execution === 'error' ? [...hints, timedHintBank.error] : hints;
   const options = Object.fromEntries(list.map(({hint, syntax}, i) => [String(i), {hint, syntax: syntax[input.language]}]));
   return {task, options};
 }

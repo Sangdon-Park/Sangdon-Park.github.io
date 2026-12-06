@@ -2,6 +2,7 @@ const timedMode = document.documentElement.classList.contains('timed-exam');
 const timedLanguages = ['python', 'c', 'java'];
 const timed = {
   account: null, run: null, time: 0, anchor: 0, hints: {},
+  hintBank: null, hintRequest: null,
   nextAttempt: 0, pending: null, syncing: false, lastPhase: '', note: '', hintNote: '',
   enteringFullscreen: false, windowed: false, reviewing: false, questionKey: '',
 };
@@ -42,6 +43,22 @@ function timedCacheKey() {
   return 'dju-algorithm-lab-timed-v1:session:' + timed.account;
 }
 
+function timedHintSlotKey() {
+  return timedCacheKey() + ':hint-slot';
+}
+
+function timedSharedHintSlot() {
+  try { return Number(localStorage.getItem(timedHintSlotKey())) || 0; }
+  catch { return 0; }
+}
+
+function timedHoldHintSlot(until) {
+  timed.nextAttempt = until;
+  try {
+    if (until > timedSharedHintSlot()) localStorage.setItem(timedHintSlotKey(), String(until));
+  } catch {}
+}
+
 function timedSaveSession() {
   try {
     localStorage.setItem(timedCacheKey(), JSON.stringify({
@@ -56,6 +73,7 @@ function timedAcceptRun(data) {
   if (timed.run?.finishedAt && !data.finishedAt) return;
   timed.time = server;
   timed.anchor = performance.now();
+  if (data.hintBank?.problems) timed.hintBank = data.hintBank;
   if (data.state !== 'ready') {
     if (!Number.isFinite(Date.parse(data.deadlineAt))) throw new Error('연습 시간을 확인할 수 없습니다.');
     timed.run = {
@@ -72,6 +90,8 @@ function timedUseAccount(id, initialStatus) {
     timed.run = null;
     timed.time = timed.nextAttempt = 0;
     timed.hints = {};
+    timed.hintBank = timed.hintRequest = null;
+    if (timed.pending === 'hint') timed.pending = null;
     $('timed-hint-question').value = '';
     timed.windowed = false;
     try {
@@ -104,7 +124,8 @@ async function timedRequest(action) {
   timedUpdate();
   if (action !== 'status') controls();
   try {
-    const data = await labRequest('timed-practice-' + action);
+    const data = await labRequest('timed-practice-' + action,
+      action !== 'finish' && !timed.hintBank ? {includeHintBank: true} : {});
     timedAcceptRun(data);
   } catch (error) {
     timed.note = error.status === 401
@@ -234,7 +255,7 @@ function timedText(id, value) {
 }
 
 function timedHintDelay() {
-  const next = Math.max(timed.nextAttempt, Date.parse(timed.run?.nextHintAt) || 0);
+  const next = Math.max(timed.nextAttempt, timedSharedHintSlot(), Date.parse(timed.run?.nextHintAt) || 0);
   return Math.max(0, Math.ceil((next - timedNow()) / 1000));
 }
 
@@ -344,7 +365,8 @@ function timedUpdate() {
     controls();
   }
   timedUpdateFullscreen(active);
-  const hint = timed.hints[key];
+  const request = timed.hintRequest;
+  const hint = (request?.key === key ? request.preview : null) || timed.hints[key];
   const solved = p && timedSolved(p, [language]);
   const timeLeft = timedHintDelay();
   const question = $('timed-hint-question');
@@ -356,16 +378,18 @@ function timedUpdate() {
   question.disabled = !active || timed.pending === 'hint';
   $('timed-hint-request').disabled = !timedIsActive() || !p || solved || !!timed.pending
     || timed.syncing || !navigator.onLine || timeLeft > 0;
+  timedText('timed-hint-request', question.value.trim() ? 'AI에 질문하기' : '한 줄 힌트 받기');
   timedText('timed-hint-caption', solved ? '채점 통과' : hint?.source === 'basic' ? '기본 한 줄 힌트'
-    : hint?.answeredQuestion ? 'AI 질문 답변' : 'AI 한 줄 힌트');
+    : hint?.answeredQuestion ? 'AI 질문 답변' : '한 줄 힌트');
   const hintText = phase === 'complete' ? '연습이 끝났습니다.'
     : !active ? '연습을 시작하면 한 줄 힌트를 요청할 수 있습니다.'
     : solved ? '현재 코드가 전체 검사를 통과했습니다.'
-    : hint?.hint || '막힐 때 AI 힌트 받기를 눌러 주세요.';
+    : hint?.hint || '막힐 때 한 줄 힌트를 받거나 질문을 적어 AI에 물어보세요.';
   timedText('timed-hint', hintText);
   $('timed-hint-example').hidden = !active || solved || !hint?.syntax;
   timedText('timed-hint-syntax', hint?.syntax || '');
-  timedText('timed-hint-next', !active || solved ? '' : timed.pending === 'hint' ? '힌트를 준비하고 있습니다.'
+  timedText('timed-hint-next', !active || solved ? '' : request && !request.preview
+    ? (request.question ? 'AI가 답변을 준비하고 있습니다.' : '힌트를 준비하고 있습니다.')
     : !navigator.onLine ? '인터넷 연결을 확인해 주세요.'
     : timeLeft ? '다시 요청하기까지 ' + timeLeft + '초' : timed.hintNote);
 }
@@ -395,6 +419,16 @@ function timedEvidence(p, code) {
   }
 }
 
+function timedBasicHint(problem, execution, previous) {
+  const hints = timed.hintBank?.problems[problem];
+  if (!hints?.length) return null;
+  const next = Number.isInteger(previous) && previous >= 0 && previous < hints.length
+    ? (previous + 1) % hints.length : 0;
+  const hintId = execution === 'error' ? hints.length : next;
+  const tip = hintId === hints.length ? timed.hintBank.error : hints[hintId];
+  return {hint: tip.hint, syntax: tip.syntax[language], hintId, source: 'basic'};
+}
+
 async function timedRequestHint() {
   if (!timedIsActive() || timed.pending || timed.syncing || !navigator.onLine || timedHintDelay()) return;
   const p = problems[index];
@@ -403,18 +437,22 @@ async function timedRequestHint() {
   const key = timedAnswerKey(p.id, language);
   const question = $('timed-hint-question').value.trim();
   const evidence = timedEvidence(p, code);
-  const activeAccount = timed.account;
+  const previous = timed.hints[key]?.hintId;
+  const preview = question ? null : timedBasicHint(p.id, evidence.execution, previous);
+  const request = {key, question, preview};
   timed.hintNote = '';
+  timed.hintRequest = request;
   timed.pending = 'hint';
-  timed.nextAttempt = timedNow() + 20_000;
+  timedHoldHintSlot(timedNow() + 20_000);
   timedUpdate();
   try {
     const data = await labRequest('timed-practice-hint', {
-      trigger: 'click', problem: p.id, language, code, question, ...evidence, previous: timed.hints[key]?.hintId,
+      trigger: 'click', problem: p.id, language, ...evidence, previous, ...(question ? {code, question} : {}),
     }, cloud.session.token, {signal: AbortSignal.timeout(45_000)});
-    if (timed.account !== activeAccount) return;
+    if (timed.hintRequest !== request) return;
     timedAcceptRun(data);
-    timed.nextAttempt = 0;
+    const next = Date.parse(data.nextHintAt);
+    if (Number.isFinite(next)) timedHoldHintSlot(next);
     if (data.state === 'claimed' && typeof data.hint === 'string' && data.hint.length <= 160
       && ['openai', 'basic'].includes(data.source) && Number.isInteger(data.hintId)) {
       const syntax = typeof data.syntax === 'string' && data.syntax.length <= 120 ? data.syntax : '';
@@ -423,11 +461,17 @@ async function timedRequestHint() {
       timedSaveSession();
     }
   } catch (error) {
-    if (error.retryAfter) timed.nextAttempt = timedNow() + Math.max(20, error.retryAfter) * 1000;
-    timed.hintNote = '힌트를 받지 못했습니다. 다시 눌러 주세요.';
+    if (timed.hintRequest === request) {
+      if (error.retryAfter) timedHoldHintSlot(timedNow() + Math.max(20, error.retryAfter) * 1000);
+      timed.hintNote = question ? '답변을 받지 못했습니다. 다시 눌러 주세요.'
+        : '힌트 요청을 확인하지 못했습니다. 다시 눌러 주세요.';
+    }
   } finally {
-    if (timed.pending === 'hint') timed.pending = null;
-    timedUpdate();
+    if (timed.hintRequest === request) {
+      timed.hintRequest = null;
+      if (timed.pending === 'hint') timed.pending = null;
+      timedUpdate();
+    }
   }
 }
 
@@ -511,9 +555,10 @@ function initTimedPractice() {
     else timedMove(index + 1);
   };
   $('timed-hint-request').onclick = timedRequestHint;
+  $('timed-hint-question').addEventListener('input', timedUpdate);
   [...$('chapter').options].filter(option => Number(option.value) < 6).forEach(option => option.remove());
   $('account-description').textContent = '실습 계정을 연결한 뒤 2시간 연습을 시작할 수 있습니다.';
-  $('account-help').textContent = '같은 브라우저에서 답안을 이어서 풀 수 있습니다. AI 힌트를 요청할 때 현재 코드와 입력한 질문이 OpenAI로 전송됩니다.';
+  $('account-help').textContent = '같은 브라우저에서 답안을 이어서 풀 수 있습니다. AI에 질문할 때 현재 코드와 입력한 질문이 OpenAI로 전송됩니다.';
   $('account-submit').textContent = '실습 계정 연결';
   timedUpdate();
   setInterval(timedUpdate, 500);
@@ -525,6 +570,7 @@ function initTimedPractice() {
   });
   window.addEventListener('online', () => timedRequest('status'));
   window.addEventListener('storage', event => {
+    if (event.key === timedHintSlotKey()) timedUpdate();
     if (event.key === timedCacheKey() && event.newValue) {
       try {
         const run = JSON.parse(event.newValue).run;

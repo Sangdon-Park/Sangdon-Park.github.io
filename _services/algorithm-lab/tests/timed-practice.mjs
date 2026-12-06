@@ -7,6 +7,8 @@ import {chooseTimedHint, timedProblemIds, TIMED_EDITION} from '../supabase/funct
 const bank = JSON.parse(readFileSync(new URL('../../../algorithm-lab/final-problems.json', import.meta.url)));
 const input = {problem: 'F06-01-v3', language: 'python', code: 'def sum_to_n(n):\n    return 0',
   execution: 'none', line: null, previous: null};
+const typed = {...input, question: '마지막 숫자 n까지 반복하려면 어떻게 써요?'};
+const loopReply = {reply: '마지막 숫자까지 반복하려면 끝값에 1을 더하세요.', syntaxKey: 'inclusive_loop'};
 const env = name => ({SUPABASE_URL: 'https://practice-db.example', SUPABASE_SERVICE_ROLE_KEY: 'db-fixture',
   ALGOLAB_TIMED_OPENAI_API_KEY: 'openai-fixture'})[name];
 const completion = (id, extra = {}, provider = {}) => Response.json({status: 'completed', ...provider,
@@ -19,9 +21,9 @@ test('exactly chapters 6–10, problems 1–3; no retired grading editions or ch
   assert.deepEqual(timedProblemIds.toSorted(), official.map(p => p.id).sort());
 });
 
-test('OpenAI selects a small authored hint without reference answers or identifying fields', async () => {
+test('a typed question uses Luna Fast without reference answers or identifying fields', async () => {
   let calls = 0;
-  const hint = await chooseTimedHint({input: {...input, student: 'sensitive'}, env, fetcher: async (url, options) => {
+  const hint = await chooseTimedHint({input: {...typed, student: 'sensitive'}, env, fetcher: async (url, options) => {
     assert.equal(url, 'https://api.openai.com/v1/responses');
     assert.equal(options.headers.Authorization, 'Bearer openai-fixture');
     const payload = JSON.parse(options.body);
@@ -32,31 +34,37 @@ test('OpenAI selects a small authored hint without reference answers or identify
     assert.equal(payload.text.format.strict, true);
     assert.ok(!options.body.includes('sensitive'));
     assert.match(payload.input, /sum_to_n/);
-    assert.equal(payload.max_output_tokens, 48);
+    assert.equal(payload.max_output_tokens, 200);
     calls++;
-    return completion('1', {}, {model: 'gpt-6-luna', service_tier: 'fast'});
+    return completion('1', loopReply, {model: 'gpt-6-luna', service_tier: 'fast'});
   }});
   assert.equal(calls, 1);
   assert.equal(hint.source, 'openai');
   assert.equal(hint.model, 'gpt-6-luna');
   assert.equal(hint.serviceTier, 'fast');
   assert.equal(hint.hintId, 1);
-  assert.ok(hint.hint.length <= 80 && !/[\r\n`]/.test(hint.hint));
+  assert.equal(hint.answeredQuestion, true);
+  assert.equal(hint.hint, loopReply.reply);
   assert.equal(hint.syntax, 'for i in range(1, n + 1):');
 });
 
-test('each of the 15 topics has three bounded syntax examples per language', async () => {
+test('each topic cycles through three bounded basic hints per language without calling OpenAI', async () => {
   for (const problem of timedProblemIds) {
     for (const language of ['python','c','java']) {
-      for (const id of ['0','1','2']) {
-        const hint = await chooseTimedHint({input: {...input, problem, language}, env,
-          fetcher: async () => completion(id)});
-        assert.equal(hint.source, 'openai');
+      for (const [previous, id] of [[null, 0], ['0', 1], ['1', 2], ['2', 0]]) {
+        const hint = await chooseTimedHint({input: {...input, problem, language, previous}, env,
+          fetcher: async () => assert.fail('A basic hint must not use OpenAI.')});
+        assert.equal(hint.source, 'basic');
+        assert.equal(hint.hintId, id);
         assert.ok(hint.hint.length > 0 && hint.hint.length <= 160, problem);
         assert.ok(hint.syntax.length > 0 && hint.syntax.length <= 120, problem);
       }
     }
   }
+  const error = await chooseTimedHint({input: {...input, execution: 'error'}, env,
+    fetcher: async () => assert.fail('An authored error hint must not use OpenAI.')});
+  assert.equal(error.hintId, 3);
+  assert.equal(error.syntax, 'if condition:');
 });
 
 test('answers the optional question and supplies a server-authored syntax example', async () => {
@@ -88,12 +96,12 @@ test('answers the optional question and supplies a server-authored syntax exampl
 
 test('a configured alternate model still uses its original request settings', async () => {
   const miniEnv = name => name === 'ALGOLAB_TIMED_OPENAI_MODEL' ? 'gpt-4.1-mini' : env(name);
-  const hint = await chooseTimedHint({input, env: miniEnv, fetcher: async (_url, options) => {
+  const hint = await chooseTimedHint({input: typed, env: miniEnv, fetcher: async (_url, options) => {
     const request = JSON.parse(options.body);
     assert.equal(request.model, 'gpt-4.1-mini');
     assert.equal(request.reasoning, undefined);
     assert.equal(request.service_tier, undefined);
-    return completion('1', {}, {model: 'gpt-4.1-mini', service_tier: 'default'});
+    return completion('1', loopReply, {model: 'gpt-4.1-mini', service_tier: 'default'});
   }});
   assert.equal(hint.source, 'openai');
   assert.equal(hint.model, 'gpt-4.1-mini');
@@ -102,9 +110,9 @@ test('a configured alternate model still uses its original request settings', as
 
 test('bad model output, 429, and absent configuration all use a labeled basic hint', async () => {
   for (const fetcher of [async () => completion('unexpected solution'), async () => new Response('', {status: 429})]) {
-    assert.equal((await chooseTimedHint({input, env, fetcher})).source, 'basic');
+    assert.equal((await chooseTimedHint({input: typed, env, fetcher})).source, 'basic');
   }
-  const missing = await chooseTimedHint({input, env: () => undefined, fetcher: async () => assert.fail('provider')});
+  const missing = await chooseTimedHint({input: typed, env: () => undefined, fetcher: async () => assert.fail('provider')});
   assert.equal(missing.source, 'basic');
 });
 
@@ -135,7 +143,10 @@ test('timed sign-in returns the timer with the account in one response', async (
   assert.equal(response.status, 200);
   const body = await response.json();
   assert.deepEqual(body.student, student);
-  assert.deepEqual(body.timedState, timedState);
+  const {hintBank, ...timer} = body.timedState;
+  assert.deepEqual(timer, timedState);
+  assert.deepEqual(Object.keys(hintBank.problems).sort(), timedProblemIds.toSorted());
+  assert.deepEqual(hintBank.problems[input.problem][0].syntax, {python:'total = 0', c:'int total = 0;', java:'int total = 0;'});
   assert.match(body.token, /^[a-f0-9]{64}$/);
   assert.ok(!requests.some(route => /(dju_algolab_drafts|dju_algolab_passed)$/.test(route)));
 });
@@ -145,18 +156,22 @@ test('40 active students have independent hints, two tabs share the same server 
   let now = examStart;
   const sessions = new Map();
   let usage = 0;
+  let providerBudget = 0;
   let hintClaims = 0;
   const fixture = createHandler({env, fetcher: async (url, options) => {
     if (url.startsWith('https://api.openai.com/')) {
       usage++;
-      return completion('0');
+      return completion('0', loopReply);
     }
     if (url.includes('/rest/v1/dju_algolab_sessions?')) {
       const entries = [...sessions.keys()].map(student => ({role: 'student', student_id: student, token_hash: student}));
       const hash = new URL(url).searchParams.get('token_hash').slice(3);
       return Response.json(entries.filter(student => student.student_id === hash));
     }
-    if (url.endsWith('/rpc/dju_algolab_rate_limit')) return Response.json(true);
+    if (url.endsWith('/rpc/dju_algolab_rate_limit')) {
+      if (options.body.includes('timed-practice:provider:daily')) providerBudget++;
+      return Response.json(true);
+    }
     assert.ok(url.endsWith('/rpc/dju_algolab_timed_practice'), url);
     const {p_student, p_edition, p_action} = JSON.parse(options.body);
     assert.equal(p_edition, TIMED_EDITION);
@@ -192,6 +207,8 @@ test('40 active students have independent hints, two tabs share the same server 
   assert.equal((await preflight('https://different.example')).status,403);
   assert.equal(Date.parse(initial.deadlineAt) - Date.parse(initial.startedAt), 7_200_000);
   assert.equal(initial.nextHintAt, initial.startedAt);
+  const reload = await (await request(tokens[0], 'status', {includeHintBank: true})).json();
+  assert.equal(Object.keys(reload.hintBank.problems).length, 15);
   const joined = await Promise.all(tokens.slice(1).map(token => request(token, 'start')));
   assert.ok(joined.every(result => result.ok));
   const staleRequest = await request(tokens[0], 'hint', input);
@@ -201,10 +218,15 @@ test('40 active students have independent hints, two tabs share the same server 
   assert.equal(usage, 0);
 
   const clicked = {...input, trigger: 'click'};
-  const responses = await Promise.all([...tokens, tokens[0]].map(async token => (await request(token, 'hint', clicked)).json()));
-  assert.equal(responses.filter(result => result.source === 'openai').length, 40);
+  const basic = {problem: input.problem, language: input.language, trigger: 'click', question: '  \t  '};
+  const responses = await Promise.all([...tokens, tokens[0]].map(async (token, i) =>
+    (await request(token, 'hint', i % 2 === 0 ? basic : {...typed, trigger: 'click'})).json()));
+  assert.equal(responses.filter(result => result.source === 'basic').length, 20);
+  assert.equal(responses.filter(result => result.source === 'openai' && result.answeredQuestion).length, 20);
   assert.equal(responses.filter(result => result.state === 'wait').length, 1);
-  assert.equal(usage, 40);
+  assert.equal((await (await request(tokens[0], 'hint', {...typed, trigger: 'click'})).json()).state, 'wait');
+  assert.equal(usage, 20);
+  assert.equal(providerBudget, 20);
   const bad = await request(tokens[0], 'hint', {...clicked, problem: 'F07-04'});
   assert.equal(bad.status, 400);
   now += 500;
@@ -215,5 +237,5 @@ test('40 active students have independent hints, two tabs share the same server 
   assert.equal((await (await request(tokens[0], 'hint', clicked)).json()).state, 'complete');
   now = examStart + 7_200_000;
   assert.equal((await (await request(tokens[1], 'hint', clicked)).json()).state, 'complete');
-  assert.equal(usage, 40);
+  assert.equal(usage, 20);
 });

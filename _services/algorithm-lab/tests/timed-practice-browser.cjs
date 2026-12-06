@@ -32,6 +32,7 @@ const server = http.createServer(async (request, response) => {
 });
 
 async function run() {
+  const {timedHintBank} = await import('../supabase/functions/algorithm-lab/timed-hints.mjs');
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const base = process.env.ALGOLAB_TIMED_QA_BASE || 'http://127.0.0.1:' + server.address().port;
   const browser = await chromium.launch({headless: true, executablePath: chrome});
@@ -41,6 +42,9 @@ async function run() {
   const actions = [];
   let now = Date.parse('2026-12-07T10:00:00+09:00');
   let started, deadline, finished, next;
+  let releaseBasic, releaseQuestion;
+  const basicResponse = new Promise(resolve => { releaseBasic = resolve; });
+  const questionResponse = new Promise(resolve => { releaseQuestion = resolve; });
   const iso = time => time == null ? null : new Date(time).toISOString();
   const makeState = (state) => ({state, serverNow: iso(now), startedAt: iso(started),
     deadlineAt: iso(deadline), finishedAt: iso(finished), nextHintAt: iso(next)});
@@ -55,7 +59,8 @@ async function run() {
           assert.match(route.request().headers()['content-type'], /^text\/plain/i);
         }
         return route.fulfill({json: {token: 'browser-test', student, drafts: [], passed: [], problemTotals: {},
-          timedState: makeState(!started ? 'ready' : finished || now >= deadline ? 'complete' : 'active')}});
+          timedState: {...makeState(!started ? 'ready' : finished || now >= deadline ? 'complete' : 'active'),
+            hintBank: timedHintBank}}});
       }
       if (body.action === 'timed-practice-start' && !started) {
         started = now;
@@ -71,14 +76,23 @@ async function run() {
         assert.ok(now >= next && now < deadline);
         next = now + 20_000;
         const count = actions.filter(action => action === 'timed-practice-hint').length;
-        assert.equal(body.question, count === 2 ? hintQuestion : '');
-        return route.fulfill({json: {...makeState('claimed'), hintId: 0,
-          source: count === 3 ? 'basic' : 'openai',
-          hint: count === 2 ? hintReply : '마지막 숫자도 계산에 들어가는지 보세요.',
-          syntax: count === 2 ? 'values = [0] * n' : 'for i in range(1, n + 1):',
-          answeredQuestion: count === 2}});
+        if (count === 2) {
+          assert.equal(body.question, hintQuestion);
+          assert.equal(body.code, answer);
+          await questionResponse;
+          return route.fulfill({json: {...makeState('claimed'), hintId: 0, source:'openai',
+            hint: hintReply, syntax: 'values = [0] * n', answeredQuestion: true}});
+        }
+        assert.equal(body.question, undefined);
+        assert.equal(body.code, undefined);
+        if (count === 1) await basicResponse;
+        const hintId = count === 1 ? 0 : 1;
+        const tip = timedHintBank.problems[body.problem][hintId];
+        return route.fulfill({json: {...makeState('claimed'), hintId, source:'basic',
+          hint:tip.hint, syntax:tip.syntax.python}});
       }
-      return route.fulfill({json: makeState(!started ? 'ready' : finished || now >= deadline ? 'complete' : 'active')});
+      return route.fulfill({json: {...makeState(!started ? 'ready' : finished || now >= deadline ? 'complete' : 'active'),
+        ...(body.includeHintBank ? {hintBank: timedHintBank} : {})}});
     });
     await context.route('**/js/site-analytics.js*', route => route.fulfill({contentType: 'text/javascript', body: ''}));
     if (!process.env.ALGOLAB_REAL_WORKER) {
@@ -176,17 +190,25 @@ async function run() {
     await advance(1_000);
     assert.equal(countHints(), 0);
     assert.equal(await hintButton.isEnabled(), true);
+    assert.equal(await hintButton.innerText(), '한 줄 힌트 받기');
     await hintButton.click();
-    await page.waitForFunction(() => document.querySelector('#timed-hint').textContent.includes('마지막 숫자'));
-    assert.equal(await page.locator('#timed-hint-syntax').innerText(), 'for i in range(1, n + 1):');
+    await page.waitForFunction(() => timed.hintRequest?.preview?.hintId === 0);
+    assert.match(await page.locator('#timed-hint').innerText(), /반복문 밖에서 0으로 준비/);
+    assert.equal(await page.locator('#timed-hint-syntax').innerText(), 'total = 0');
+    releaseBasic();
+    await page.waitForFunction(() => !timed.hintRequest);
     assert.equal(countHints(), 1);
     assert.equal(await hintButton.isDisabled(), true);
     await questionInput.fill(hintQuestion);
+    assert.equal(await hintButton.innerText(), 'AI에 질문하기');
     await advance(19_000);
     assert.equal(await hintButton.isDisabled(), true);
     await advance(21_250);
     assert.equal(countHints(), 1, 'Cooldown completion must not request another hint.');
     await hintButton.click();
+    assert.equal(await page.locator('#timed-hint-next').innerText(), 'AI가 답변을 준비하고 있습니다.');
+    assert.match(await page.locator('#timed-hint').innerText(), /반복문 밖에서 0으로 준비/);
+    releaseQuestion();
     await page.waitForFunction(() => document.querySelector('#timed-hint-caption').textContent === 'AI 질문 답변');
     assert.equal(await page.locator('#timed-hint').innerText(), hintReply);
     assert.equal(await page.locator('#timed-hint-syntax').innerText(), 'values = [0] * n');
@@ -196,10 +218,13 @@ async function run() {
     await question(1).click();
     await advance(21_250);
     await hintButton.click();
-    await page.waitForFunction(() => document.querySelector('#timed-hint-caption').textContent === '기본 한 줄 힌트');
+    await page.waitForFunction(() => !timed.hintRequest && timed.hints['F06-01-v3']?.hintId === 1);
+    assert.equal(await page.locator('#timed-hint-caption').innerText(), '기본 한 줄 힌트');
+    assert.equal(await page.locator('#timed-hint-syntax').innerText(), 'for i in range(1, n + 1):');
     assert.equal(countHints(), 3);
     await page.reload();
     await page.locator('#timed-end').waitFor();
+    await page.waitForFunction(() => Boolean(timed.hintBank?.problems['F06-01-v3']));
     await focusDialog.waitFor();
     await page.locator('#timed-focus-continue').click();
     assert.equal(await page.evaluate(() => getCode()), answer);
