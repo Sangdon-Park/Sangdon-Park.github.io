@@ -581,7 +581,7 @@ function timedRecordResult(attempt, report) {
 
 function timedBuildReport(run) {
   const answers = problems.map(p => ({
-    problem: p.displayId, title: p.title, solved: timedSolved(p), score: timedPoints(timedRatio(p)),
+    id: p.id, problem: p.displayId, title: p.title, solved: timedSolved(p), score: timedPoints(timedRatio(p)),
     answers: Object.fromEntries(timedLanguages.flatMap(lang => {
       const key = timedAnswerKey(p.id, lang);
       const code = saved.answers[key];

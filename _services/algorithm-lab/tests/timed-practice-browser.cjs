@@ -183,6 +183,7 @@ async function run() {
     await page.locator('#timed-start').click();
     await page.locator('#timed-end').waitFor();
     await fullscreen();
+    assert.equal(await page.locator('#timed-peer-review').isVisible(), false);
     assert.equal((await colors(page.locator('main')))[0], examGreen);
     assert.deepEqual(await colors(question(1)), [examInk, 'rgb(255, 255, 255)', examInk]);
     assert.deepEqual(await colors(question(2)), ['rgba(0, 0, 0, 0)', 'rgb(53, 72, 35)', examLine]);
@@ -350,6 +351,8 @@ async function run() {
     await page.locator('#timed-end:enabled').click();
     await page.locator('#timed-confirm-end').click();
     await page.locator('#timed-download').waitFor();
+    assert.equal(await page.locator('#timed-peer-review').isVisible(), true);
+    assert.equal(await page.locator('#timed-peer-review').getAttribute('href'),'peer-review.html?mode=timed&new=1');
     await page.waitForFunction(() => !document.fullscreenElement);
     assert.equal(actions.filter(action => action === 'timed-practice-finish').length, 1);
     assert.equal((await colors(page.locator('#timed-receipt')))[0], examGreen);

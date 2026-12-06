@@ -1,5 +1,8 @@
+import {TIMED_EDITION, timedProblemIds} from './timed-practice.mjs';
+
 const TABLE='dju_algolab_peer_reviews';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const practiceProblems = new Set(timedProblemIds);
 // Keep matching aligned with the visible practice catalog; historical duplicates count once.
 const ALIASES={P13:'P37',P15:'P38',P18:'P40',P19:'P41',P22:'P42',P23:'P43',P24:'P44',P26:'P45',P30:'P39',P34:'P46'};
 const RETIRED=new Set(['P04','P49','P50','P52','P70','P72','P73','P74','P75','P77','P78','P79','P80','P81','P82','P83','P84','P85','P86','F06-01','F06-02','F06-04','F10-01','F10-02']);
@@ -9,6 +12,26 @@ export function skillBand(students,person,activeIds) {
   const cohort=students.filter(s=>s.section===person.section),own=cohort.find(s=>s.id===person.id);
   const solved=own?count(own):0,lower=cohort.filter(s=>count(s)<solved).length;
   return {solved,band:Math.min(3,Math.floor(4*lower/Math.max(1,cohort.length)))};
+}
+
+async function practiceEvidence({input, problem, student, db, fail}) {
+  const {attempt, round, checks} = input || {};
+  if (!practiceProblems.has(problem) || ![1, 2].includes(round) || !Number.isInteger(attempt)
+      || attempt < 1 || attempt > 2_147_483_647) fail(400, '실전 연습의 제출 회차와 리뷰 차수를 확인해 주세요.');
+  if (checks != null && (!Number.isSafeInteger(checks.passed) || !Number.isSafeInteger(checks.total)
+      || checks.passed < 0 || checks.total < 1 || checks.passed > checks.total)) {
+    fail(400, '공개 예시 채점 기록을 확인해 주세요.');
+  }
+  const [run] = await db('dju_algolab_timed_runs?student_id=eq.' + student + '&edition=eq.' + TIMED_EDITION
+    + '&attempt=eq.' + attempt + '&finished_at=not.is.null&select=finished_at');
+  if (!run) fail(409, '실전 연습을 최종 제출한 뒤 짝 리뷰를 신청해 주세요.');
+  return {round, evidence:{attempt, submitted_at: run.finished_at,
+    browser_checks: checks == null ? null : {passed:checks.passed, total:checks.total}}};
+}
+
+function containsIdentity(student, texts) {
+  const identities = [student?.student_no, student?.name].filter(value => value?.length >= 2);
+  return identities.some(value => texts.some(text => text.includes(value)));
 }
 export async function peerReview({action,body,auth,db,limit,fail,draft,activeIds}) {
   const admin=action.startsWith('admin-');
@@ -33,6 +56,7 @@ export async function peerReview({action,body,auth,db,limit,fail,draft,activeIds
     }
     // Strict allowlist: no names, student numbers, partner IDs or ability bands.
     return {id:row.id,section:row.section,problem:row.problem,language:row.language,
+      activity_round:row.activity_round,practice:row.practice,
       original_code:row.original_code,explanation:row.explanation,created_at:row.created_at,matched_at:row.matched_at,
       my_feedback:peer?.feedback||null,feedback:peer?.feedback?row.feedback:null,
       feedback_waiting:!!row.feedback&&!peer?.feedback,
@@ -40,8 +64,15 @@ export async function peerReview({action,body,auth,db,limit,fail,draft,activeIds
       partner:peer?{original_code:peer.original_code,explanation:peer.explanation}:null};
   };
   if(action==='peer-list'||action==='admin-peer-list'){
-    const fields='id,section,problem,language,created_at,matched_at,reviewed_at,reflected_at,assessed_at,assessment';
-    return {reviews:await db(TABLE+'?'+(admin?'':'owner_id=eq.'+auth.student_id+'&')+'order=created_at.desc&limit=100&select='+fields)};
+    const fields='id,section,problem,language,activity_round,practice,created_at,matched_at,reviewed_at,reflected_at,assessed_at,assessment';
+    const query=TABLE+'?'+(admin?'':'owner_id=eq.'+auth.student_id+'&')+'order=created_at.desc,id.desc&select='+fields;
+    const reviews=[];
+    const pageSize=200;
+    for(let offset=0;;offset+=pageSize){
+      const page=await db(query+'&limit='+pageSize+'&offset='+offset);
+      reviews.push(...page);
+      if(page.length<pageSize)return {reviews};
+    }
   }
   if(action==='peer-detail'||action==='admin-peer-detail')return {review:await view(await own())};
   if(action==='peer-create'){
@@ -50,16 +81,21 @@ export async function peerReview({action,body,auth,db,limit,fail,draft,activeIds
     if(!item.code.trim())fail(400,'공유할 코드를 먼저 작성하세요.');
     await limit('peer-create:'+auth.student_id,3600,30);
     const owner=await person(auth.student_id);if(!owner)fail(401,'실습 시작 후 다시 시도하세요.');
-    if([owner.student_no,...(owner.name?.length>=2?[owner.name]:[])].some(value=>value&&(item.code.includes(value)||explanation.includes(value))))fail(400,'익명 리뷰를 위해 코드·설명에서 본인 이름과 학번을 지워 주세요.');
+    if(containsIdentity(owner,[item.code,explanation]))fail(400,'익명 리뷰를 위해 코드·설명에서 본인 이름과 학번을 지워 주세요.');
+    const practice = body.practice === undefined ? null : await practiceEvidence({
+      input: body.practice, problem:item.problem, student:auth.student_id, db, fail,
+    });
     const students=await db('rpc/dju_algolab_dashboard','POST',{}),skill=skillBand(students,owner,activeIds);
     const row=await db('rpc/dju_algolab_peer_enqueue','POST',{p_id:body.id,p_student:auth.student_id,p_section:owner.section,
-      p_problem:item.problem,p_language:item.language,p_code:item.code,p_explanation:explanation,p_skill:skill.solved,p_band:skill.band});
+      p_problem:item.problem,p_language:item.language,p_code:item.code,p_explanation:explanation,p_skill:skill.solved,p_band:skill.band,
+      ...(practice ? {p_round:practice.round, p_practice:practice.evidence} : {})});
     return {review:await view(row)};
   }
   if(action==='peer-feedback'){
     const row=await own(),peer=await partner(row);if(!peer)fail(409,'익명 짝 매칭을 기다려 주세요.');
     const feedback={};
     for(const [key,label] of [['strength','좋은 점'],['improvement','개선 의견과 근거'],['test','추가 테스트와 예상 결과'],['complexity','시간 복잡도']])feedback[key]=text(body[key],label,5,1500);
+    if(containsIdentity(await person(auth.student_id),Object.values(feedback)))fail(400,'익명 리뷰를 위해 피드백에서 본인 이름과 학번을 지워 주세요.');
     if(peer.feedback){if(Object.keys(feedback).every(k=>peer.feedback[k]===feedback[k]))return {review:await view(row)};fail(409,'제출한 리뷰는 보존됩니다. 내용을 확인해 주세요.');}
     const rows=await db(TABLE+'?id=eq.'+peer.id+'&partner_id=eq.'+row.id+'&feedback=is.null','PATCH',{feedback,reviewed_at:new Date().toISOString()});
     if(!rows.length)fail(409,'리뷰가 이미 제출되었습니다. 새로고침해 주세요.');

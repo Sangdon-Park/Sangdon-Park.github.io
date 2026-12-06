@@ -137,17 +137,25 @@ The SQL enqueue RPC serializes matching and preserves idempotency.
 Partners exchange anonymous reviews. Names, student numbers, partner record IDs
 and progress bands are omitted from student responses. A student's own name and
 number are rejected in the initial shared code/explanation. Students are also
-instructed to omit identifying details from feedback. Both students submit their
+asked to omit identifying details from feedback, and the service rejects their
+own name and student number in feedback. Both students submit their
 reviews before received feedback is released. Original code, structured feedback,
 revision decisions, final code and reflection are preserved on the server.
 
+From the fullscreen practice receipt, students can choose a previously submitted
+solution in the same browser and join round 1 or 2. Matching stays within that
+round. The selected code and the student's explanation are shared on request.
+The server records the practice submission time and any available browser checks.
+
 Instructor view `?view=teacher` requires an existing admin session. Instructors
-can see identities, record a 0–5 rubric assessment, and export evidence JSON or
-summary CSV. These records support assessment of regular coding practice; the
+can see identities, record a 0–5 rubric assessment, filter the two activity rounds,
+and export a summary CSV or detailed ACT evidence with participant identifiers removed.
+These records support assessment of regular coding practice; the
 feature does not change existing course grade weights or examination records.
 Practice browser-check results remain the progress proxy described below.
 
-Apply `peer-review-migration.sql`, then deploy the Edge Function and static files.
+Apply `peer-review-migration.sql` and `supabase/migrations/20261206180000_practice_peer_review_rounds.sql`,
+then deploy the Edge Function and static files.
 Run `node _services/algorithm-lab/tests/peer-review.mjs` for authorization,
 anonymity, matching bands, feedback release, reflection and grading checks.
 
