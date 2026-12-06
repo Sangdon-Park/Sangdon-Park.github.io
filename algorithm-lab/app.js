@@ -15,7 +15,7 @@ const expectedText=(p,value)=>p.exactInteger?String(value):JSON.stringify(value)
 function persist(){try{localStorage.setItem(KEY,JSON.stringify(saved));}catch(_){$('result').textContent=T('브라우저 저장 공간을 사용할 수 없습니다. 답안을 내려받아 보관하세요.');}}
 function setResult(text,kind=''){ $('result').textContent=messageText(text); $('result').className=kind; }
 function controls(){
-  const timedLocked = timedMode && !timedIsActive();
+  const timedLocked = timedMode && !timedCanWork();
   const editLocked = busy || !cloud.session || cloud.expired || timedLocked;
   customControls(); aiHintControls();
   $('reminder-judge').disabled = $('judge').disabled = $('sample').disabled = !ready || editLocked;
@@ -132,7 +132,7 @@ function armTimeout(ms){
 }
 function run(mode){
   if(!cloud.session||cloud.expired){requirePracticeAccount();return;}
-  if(timedMode&&!timedIsActive())return;
+  if(timedMode&&!timedCanWork())return;
   clearErrorLine();
   $('execution-results').open=true;
   if(!ready||busy)return;const p=problems[index];const code=getCode();
@@ -192,7 +192,7 @@ $('code').addEventListener('input',()=>{invalidateCustomResult();saved.answers[a
 $('custom-run').onclick=()=>run('custom');
 $('judge').onclick=()=>run('judge');$('sample').onclick=()=>run('sample');$('retry').onclick=boot;
 $('stop').onclick=()=>{if(job&&job.mode==='judge')cloudAttempt(job,{error:T('사용자가 실행을 중단했습니다.')});worker.terminate();clearTimeout(timer);busy=false;ready=false;controls();$('engine').textContent=T('사용자가 중단함');$('retry').hidden=false;setResult(T('실행을 중단했습니다. 답안을 수정하고 다시 연결을 눌러주세요.'));};
-$('reset').onclick=()=>{if(busy||(timedMode&&!timedIsActive()))return;if(confirm(T('이 문제의 답안을 처음 상태로 되돌릴까요?'))){delete saved.answers[answerKey(problems[index].id)];delete saved.passed[answerKey(problems[index].id)];show(index);}};
+$('reset').onclick=()=>{if(busy||(timedMode&&!timedCanWork()))return;if(confirm(T('이 문제의 답안을 처음 상태로 되돌릴까요?'))){delete saved.answers[answerKey(problems[index].id)];delete saved.passed[answerKey(problems[index].id)];show(index);}};
 $('student').value=saved.student;$('student').oninput=()=>{saved.student=$('student').value;persist();};
 $('download').onclick=()=>{
   if (timedMode) return timedDownload();

@@ -26,6 +26,7 @@
 .timed-mode [hidden] { display: none !important; }
 .timed-exam > body > :is(header, footer, .identity, .cloud-strip, .lab-utilities),
 .timed-exam > body:not([data-timed-phase="active"]):not(.timed-reviewing) > main,
+.timed-exam:not(:fullscreen) > body[data-timed-phase="active"] > main,
 .timed-mode[data-timed-phase="active"] #cloud-logout,
 .timed-mode main > aside > :not(#timed-navigation),
 .timed-mode :is(#meta, #level, .columns > article > .panel-title, #next, .ai-hint-panel,
@@ -334,7 +335,7 @@
 }
 .timed-mode #account-dialog::backdrop { background: transparent; }
 .timed-mode #account-dialog { box-shadow: none; }
-.timed-mode #timed-focus-dialog::backdrop { background: #191a18f2; }
+.timed-mode #timed-focus-dialog::backdrop { background: #191a18; }
 .timed-mode :is(#account-dialog, #timed-end-confirm, #timed-focus-dialog) h2 { color: var(--exam-ink); }
 .timed-mode #account-dialog #account-message { color: var(--exam-error); }
 .timed-mode :is(#account-dialog, #timed-end-confirm, #timed-focus-dialog) :is(p, label) {

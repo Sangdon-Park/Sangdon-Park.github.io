@@ -1,10 +1,11 @@
 const timedMode = document.documentElement.classList.contains('timed-exam');
 const timedLanguages = ['python', 'c', 'java'];
+const timedFullscreenBrowserNote = '전체 화면을 지원하는 브라우저에서 이 페이지를 열어 주세요.';
 const timed = {
   account: null, run: null, time: 0, anchor: 0, hints: {},
   hintBank: null, hintRequest: null,
   nextAttempt: 0, pending: null, syncing: false, lastPhase: '', note: '', hintNote: '',
-  enteringFullscreen: false, windowed: false, reviewing: false, questionKey: '',
+  enteringFullscreen: false, fullscreenNote: '', reviewing: false, questionKey: '',
 };
 
 function timedProblems(bank) {
@@ -37,6 +38,14 @@ function timedPhase() {
 
 function timedIsActive() {
   return timedPhase() === 'active' && timed.pending !== 'finish';
+}
+
+function timedInFullscreen() {
+  return document.fullscreenElement === document.documentElement;
+}
+
+function timedCanWork() {
+  return timedIsActive() && timedInFullscreen() && !document.hidden;
 }
 
 function timedCacheKey() {
@@ -93,7 +102,7 @@ function timedUseAccount(id, initialStatus) {
     timed.hintBank = timed.hintRequest = null;
     if (timed.pending === 'hint') timed.pending = null;
     $('timed-hint-question').value = '';
-    timed.windowed = false;
+    timed.fullscreenNote = '';
     try {
       const data = JSON.parse(localStorage.getItem(timedCacheKey()));
       if (data?.run && Number.isFinite(Date.parse(data.run.deadlineAt))) timed.run = data.run;
@@ -118,12 +127,15 @@ function timedUseAccount(id, initialStatus) {
 
 async function timedRequest(action) {
   if (!timed.account || cloud.expired || timed.syncing || timed.pending === 'finish') return;
+  if (action === 'start' && timedPhase() !== 'ready') return;
+  if (action === 'finish' && !timedCanWork()) return;
   timed.syncing = true;
   if (action !== 'status') timed.pending = action;
   timed.note = '';
   timedUpdate();
   if (action !== 'status') controls();
   try {
+    if (action === 'start' && !await timedEnterFullscreen()) return;
     const data = await labRequest('timed-practice-' + action,
       action !== 'finish' && !timed.hintBank ? {includeHintBank: true} : {});
     timedAcceptRun(data);
@@ -187,14 +199,14 @@ function timedHasAnswer(p, lang) {
 }
 
 function timedMove(i) {
-  if (busy || !problems[i]) return;
+  if (busy || !problems[i] || (timedPhase() === 'active' && !timedCanWork())) return;
   moveToProblem(i);
   window.scrollTo(0, 0);
   $('title').focus({preventScroll: true});
 }
 
 function timedConfirmSubmit() {
-  if (!timedIsActive() || $('timed-end').disabled) return;
+  if (!timedCanWork() || $('timed-end').disabled) return;
   const written = $('timed-progress').value;
   timedText('timed-confirm-count', '작성한 문항은 ' + written + '개, 미작성 문항은 ' + (15 - written) + '개입니다.');
   $('timed-end-confirm').showModal();
@@ -264,34 +276,47 @@ function timedFullscreenSupported() {
 }
 
 function timedExitFullscreen() {
-  if (document.fullscreenElement === document.documentElement) document.exitFullscreen().catch(() => {});
+  if (timedInFullscreen()) document.exitFullscreen().catch(() => {});
 }
 
 async function timedEnterFullscreen() {
-  if (!timedFullscreenSupported() || document.fullscreenElement || timed.enteringFullscreen) return;
+  if (timedInFullscreen()) return true;
+  if (!timedFullscreenSupported() || timed.enteringFullscreen) return false;
   timed.enteringFullscreen = true;
+  timed.fullscreenNote = '';
+  timedUpdate();
   try {
     await document.documentElement.requestFullscreen();
-    timed.windowed = false;
-    if (timedPhase() !== 'active' && timed.pending !== 'start') timedExitFullscreen();
+    if (timedPhase() !== 'active' && timed.pending !== 'start') {
+      timedExitFullscreen();
+      return false;
+    }
+    return timedInFullscreen() && !document.hidden;
   } catch {
-    timed.windowed = true;
+    timed.fullscreenNote = '전체 화면을 열지 못했습니다. 브라우저에서 전체 화면을 허용한 뒤 다시 눌러 주세요.';
+    return false;
   } finally {
     timed.enteringFullscreen = false;
     timedUpdate();
+    controls();
   }
 }
 
 function timedUpdateFullscreen(active) {
-  const fullscreen = Boolean(document.fullscreenElement);
   const supported = timedFullscreenSupported();
-  $('timed-fullscreen').hidden = !active || !supported || fullscreen;
-  $('timed-fullscreen').disabled = timed.enteringFullscreen;
-  $('timed-focus-enter').disabled = timed.enteringFullscreen;
+  const note = supported ? timed.fullscreenNote : timedFullscreenBrowserNote;
+  timedText('timed-focus-note', note);
+  $('timed-focus-note').hidden = !note;
+  $('timed-focus-enter').disabled = !supported || timed.enteringFullscreen;
   const dialog = $('timed-focus-dialog');
-  const needsFocus = active && supported && !fullscreen && !timed.windowed && !timed.enteringFullscreen;
-  if (!needsFocus && dialog.open) dialog.close();
-  if (needsFocus && !dialog.open && !$('account-dialog').open && !$('timed-end-confirm').open) dialog.showModal();
+  if (active && !timedInFullscreen()) {
+    for (const id of ['timed-end-confirm', 'judge-reminder']) {
+      if ($(id).open) $(id).close();
+    }
+    if (!dialog.open && !$('account-dialog').open) dialog.showModal();
+  } else if (dialog.open) {
+    dialog.close();
+  }
 }
 
 function timedReviewResult() {
@@ -311,6 +336,8 @@ function timedUpdate() {
   if (!timedMode) return;
   const phase = timedPhase();
   const active = phase === 'active';
+  const working = timedCanWork();
+  const fullscreenSupported = timedFullscreenSupported();
   const p = problems[index];
   const key = p ? timedAnswerKey(p.id, language) : '';
   const duration = timed.run ? Date.parse(timed.run.deadlineAt) - timedNow() : 7_200_000;
@@ -321,22 +348,24 @@ function timedUpdate() {
     ? student.section + '분반 · ' + student.student_no + ' ' + student.name + ' · 6~10장'
     : '6~10장 · 15문항');
   $('timed-start').hidden = phase !== 'ready';
-  $('timed-start').disabled = timed.syncing;
+  $('timed-start').disabled = timed.syncing || !fullscreenSupported;
   $('timed-end').hidden = !active;
-  $('timed-end').disabled = busy || timed.syncing;
+  $('timed-end').disabled = busy || timed.syncing || !working;
   $('timed-receipt').hidden = phase !== 'complete';
   const note = timed.note || ({
     connect: '반·학번·이름으로 실습 계정에 연결하세요.',
-    ready: '시작하면 2시간이 흐릅니다. 6~10장의 1~3번, 총 15문항을 풀게 됩니다.',
+    ready: !fullscreenSupported ? timedFullscreenBrowserNote : timed.fullscreenNote
+      || '전체 화면으로 전환하면 2시간이 시작됩니다. 6~10장의 1~3번, 총 15문항을 풀게 됩니다.',
     active: '',
     complete: '',
   })[phase];
   timedText('timed-run-note', note);
   $('timed-run-note').hidden = !note;
 
-  $('timed-questions').inert = busy;
-  $('timed-previous').disabled = busy || index === 0;
-  $('timed-next').disabled = busy || (index === problems.length - 1 && (!active || timed.syncing));
+  const navigationLocked = busy || (active && !working);
+  $('timed-questions').inert = navigationLocked;
+  $('timed-previous').disabled = navigationLocked || index === 0;
+  $('timed-next').disabled = navigationLocked || (index === problems.length - 1 && (!active || timed.syncing));
   timedText('timed-next', index === problems.length - 1 && active ? '검토하고 제출 →' : '다음 문항 →');
 
   if (phase !== timed.lastPhase) {
@@ -361,7 +390,7 @@ function timedUpdate() {
       if (wasActive) $('timed-receipt-title').focus({preventScroll: true});
     }
     if (wasActive && !active) timedExitFullscreen();
-    if (active) requestAnimationFrame(() => editor?.refresh());
+    if (working) requestAnimationFrame(() => editor?.refresh());
     controls();
   }
   timedUpdateFullscreen(active);
@@ -375,8 +404,8 @@ function timedUpdate() {
     question.value = '';
   }
   $('timed-hint-ask').hidden = Boolean(solved) || phase === 'complete';
-  question.disabled = !active || timed.pending === 'hint';
-  $('timed-hint-request').disabled = !timedIsActive() || !p || solved || !!timed.pending
+  question.disabled = !working || timed.pending === 'hint';
+  $('timed-hint-request').disabled = !working || !p || solved || !!timed.pending
     || timed.syncing || !navigator.onLine || timeLeft > 0;
   timedText('timed-hint-request', question.value.trim() ? 'AI에 질문하기' : '한 줄 힌트 받기');
   timedText('timed-hint-caption', solved ? '채점 통과' : hint?.source === 'basic' ? '기본 한 줄 힌트'
@@ -430,7 +459,7 @@ function timedBasicHint(problem, execution, previous) {
 }
 
 async function timedRequestHint() {
-  if (!timedIsActive() || timed.pending || timed.syncing || !navigator.onLine || timedHintDelay()) return;
+  if (!timedCanWork() || timed.pending || timed.syncing || !navigator.onLine || timedHintDelay()) return;
   const p = problems[index];
   if (!p || timedSolved(p, [language])) return;
   const code = getCode();
@@ -527,10 +556,7 @@ function initTimedPractice() {
   runtime.id = 'timed-runtime';
   runtime.append($('engine'), $('retry'));
   document.querySelector('.editor-toolbar').after(runtime);
-  $('timed-start').onclick = () => {
-    void timedEnterFullscreen();
-    void timedRequest('start');
-  };
+  $('timed-start').onclick = () => timedRequest('start');
   $('timed-end').onclick = timedConfirmSubmit;
   $('timed-return').onclick = () => $('timed-end-confirm').close();
   $('timed-confirm-end').onclick = () => {
@@ -539,15 +565,12 @@ function initTimedPractice() {
   };
   $('timed-download').onclick = timedDownload;
   $('timed-review').onclick = timedToggleReview;
-  $('timed-fullscreen').onclick = $('timed-focus-enter').onclick = timedEnterFullscreen;
-  $('timed-focus-continue').onclick = () => {
-    timed.windowed = true;
-    timedUpdateFullscreen(timedPhase() === 'active');
-  };
+  $('timed-focus-enter').onclick = timedEnterFullscreen;
   $('timed-focus-dialog').addEventListener('cancel', event => event.preventDefault());
   document.addEventListener('fullscreenchange', () => {
-    timedUpdateFullscreen(timedPhase() === 'active');
-    editor?.refresh();
+    timedUpdate();
+    controls();
+    if (timedCanWork()) editor?.refresh();
   });
   $('timed-previous').onclick = () => timedMove(index - 1);
   $('timed-next').onclick = () => {
@@ -563,10 +586,10 @@ function initTimedPractice() {
   timedUpdate();
   setInterval(timedUpdate, 500);
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && timed.account) {
-      void timedRequest('status');
-      timedUpdate();
-    }
+    if (document.hidden && timedIsActive()) timedExitFullscreen();
+    if (!document.hidden && timed.account) void timedRequest('status');
+    timedUpdate();
+    controls();
   });
   window.addEventListener('online', () => timedRequest('status'));
   window.addEventListener('storage', event => {

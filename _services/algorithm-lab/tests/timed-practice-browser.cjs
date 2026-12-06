@@ -100,7 +100,8 @@ async function run() {
         'postMessage({type:"ready"}); onmessage=({data})=>{' +
         'const partial=data.code===' + JSON.stringify(partialAnswer) + ';' +
         'const rows=data.cases.map((t,i)=>({number:i+1,public:t.public,ok:!partial||i<2,input:String(t.args[0])}));' +
-        'postMessage({type:"result",token:data.token,report:{passed:rows.filter(r=>r.ok).length,total:rows.length,rows}});};'}));
+        'const send=()=>postMessage({type:"result",token:data.token,report:{passed:rows.filter(r=>r.ok).length,total:rows.length,rows}});' +
+        'if(partial&&data.mode==="judge")setTimeout(send,700);else send();};'}));
     }
     await page.clock.install({time: new Date(now)});
     const advance = async ms => {
@@ -110,6 +111,11 @@ async function run() {
     const countHints = () => actions.filter(action => action === 'timed-practice-hint').length;
     const fullscreen = () => page.waitForFunction(() => document.fullscreenElement === document.documentElement);
     const focusDialog = page.locator('#timed-focus-dialog[open]');
+    const returnToFullscreen = async () => {
+      await page.locator('#timed-focus-enter').click();
+      await fullscreen();
+      await focusDialog.waitFor({state: 'hidden'});
+    };
     const question = number => page.locator('#timed-questions button').nth(number - 1);
     const colors = (locator, pseudo = null) => locator.evaluate((el, part) => {
       const style = getComputedStyle(el, part);
@@ -137,6 +143,23 @@ async function run() {
     assert.equal(await page.locator('#judge').isDisabled(), true);
     assert.equal(await hintButton.isDisabled(), true);
     await page.evaluate(([key]) => localStorage.setItem(key, 'normal-draft-sentinel'), [normalKey]);
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'fullscreenEnabled', {configurable:true, value:false});
+      timedUpdate();
+    });
+    assert.equal(await page.locator('#timed-start').isDisabled(), true);
+    assert.match(await page.locator('#timed-run-note').innerText(), /전체 화면을 지원하는 브라우저/);
+    await page.evaluate(() => {
+      delete document.fullscreenEnabled;
+      Object.defineProperty(document.documentElement, 'requestFullscreen', {configurable:true,
+        value:() => Promise.reject(new Error('Fullscreen denied by the browser'))});
+      timedUpdate();
+    });
+    await page.locator('#timed-start').click();
+    await page.waitForFunction(() => document.getElementById('timed-run-note').textContent.includes('전체 화면을 열지 못했습니다'));
+    assert.equal(actions.includes('timed-practice-start'), false);
+    assert.equal(await page.locator('#timed-clock').innerText(), '02:00:00');
+    await page.evaluate(() => { delete document.documentElement.requestFullscreen; });
     await page.locator('#timed-start').click();
     await page.locator('#timed-end').waitFor();
     await fullscreen();
@@ -171,14 +194,33 @@ async function run() {
     assert.equal(await question(14).getAttribute('aria-current'), 'step');
     await question(1).click();
 
+    await page.locator('#timed-end').click();
+    await page.locator('#timed-end-confirm[open]').waitFor();
     await page.evaluate(() => document.exitFullscreen());
     await focusDialog.waitFor();
+    assert.equal(await page.locator('#timed-end-confirm').isVisible(), false);
+    assert.equal(await page.locator('main').isVisible(), false);
+    assert.equal(await page.evaluate(() => editor.getOption('readOnly')), true);
+    assert.equal(await page.locator('#judge').isDisabled(), true);
+    assert.equal(await page.locator('#sample').isDisabled(), true);
+    assert.equal(await hintButton.isDisabled(), true);
+    assert.equal(await focusDialog.locator('button').count(), 1);
+    await page.keyboard.press('Escape');
+    assert.equal(await focusDialog.isVisible(), true);
+    await page.evaluate(async () => {
+      timedMove(2);
+      run('judge');
+      await timedRequestHint();
+      await timedRequest('finish');
+    });
+    assert.equal(await page.evaluate(() => index), 0);
+    assert.equal(actions.includes('timed-practice-finish'), false);
     const leftAt = await page.locator('#timed-clock').innerText();
     await advance(2_000);
     assert.notEqual(await page.locator('#timed-clock').innerText(), leftAt);
-    await page.locator('#timed-focus-enter').click();
-    await fullscreen();
-    await focusDialog.waitFor({state: 'hidden'});
+    await returnToFullscreen();
+    assert.equal(await page.locator('main').isVisible(), true);
+    assert.equal(await page.evaluate(() => editor.getOption('readOnly')), false);
     assert.equal(countHints(), 0);
     await page.evaluate(code => editor.setValue(code), answer);
     assert.match(await question(1).getAttribute('aria-label'), /· 작성$/);
@@ -226,7 +268,9 @@ async function run() {
     await page.locator('#timed-end').waitFor();
     await page.waitForFunction(() => Boolean(timed.hintBank?.problems['F06-01-v3']));
     await focusDialog.waitFor();
-    await page.locator('#timed-focus-continue').click();
+    assert.equal(await page.locator('main').isVisible(), false);
+    assert.equal(await page.locator('#judge').isDisabled(), true);
+    await returnToFullscreen();
     assert.equal(await page.evaluate(() => getCode()), answer);
     assert.notEqual(await page.locator('#timed-clock').innerText(), '02:00:00');
     await page.locator('#judge:enabled').waitFor({timeout: 180_000});
@@ -237,6 +281,14 @@ async function run() {
     assert.equal(await page.locator('#timed-problem-score').isVisible(), false);
     assert.equal(await page.locator('#timed-score').innerText(), '총점 0점 / 100점');
     await page.locator('#judge').click();
+    if (!process.env.ALGOLAB_REAL_WORKER) {
+      assert.equal(await page.evaluate(() => busy), true);
+      await page.evaluate(() => document.exitFullscreen());
+      await focusDialog.waitFor();
+      await page.waitForFunction(() => saved.timedResults?.['F06-01-v3']?.passed === 2);
+      assert.equal(await page.locator('main').isVisible(), false);
+      await returnToFullscreen();
+    }
     await page.waitForFunction(() => document.getElementById('timed-problem-score').textContent.includes('25점 / 100점'));
     assert.equal(await page.locator('#timed-score').innerText(), '총점 1.7점 / 100점');
     await question(2).click();
@@ -254,8 +306,20 @@ async function run() {
     assert.ok((await page.locator('.coding').boundingBox()).y < 150);
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     assert.equal(Math.round((await page.locator('#timed-panel').boundingBox()).y), 0);
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', {configurable:true, value:true});
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await focusDialog.waitFor();
+    assert.equal(await page.evaluate(() => document.fullscreenElement), null);
+    await page.evaluate(() => {
+      delete document.hidden;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    assert.equal(await focusDialog.isVisible(), true);
     await advance(7_200_000);
     await page.locator('#timed-download').waitFor();
+    await focusDialog.waitFor({state: 'hidden'});
     assert.equal((await colors(page.locator('#timed-receipt')))[0], examGreen);
     assert.equal(await page.locator('#timed-receipt-title').innerText(), '수고 많으셨습니다.');
     assert.match(await page.locator('#timed-receipt-note').innerText(), /제한 시간이 끝났습니다/);
@@ -305,7 +369,7 @@ async function run() {
     assert.equal(await page.locator('#timed-panel').isVisible(), false);
     assert.equal((await colors(page.locator('html')))[0], 'rgb(13, 18, 28)');
     assert.deepEqual(browserErrors, []);
-    console.log('Browser exam navigation, manual hints with syntax and optional questions, cooldown, scoring, expiry, submission, review, download, and ordinary practice passed.');
+    console.log('Browser fullscreen start, resume, locked actions, running grades, expiry, submission, hints, scoring and ordinary practice passed.');
   } finally {
     await browser.close();
     await new Promise(resolve => server.close(resolve));

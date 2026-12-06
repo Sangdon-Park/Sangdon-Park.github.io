@@ -15,7 +15,7 @@
   <link rel="stylesheet" href="custom-inputs.css?v=20261011-ch4-scope">
   <link rel="stylesheet" href="chapter-seven.css?v=20261102-ch7-practice">
   <link rel="stylesheet" href="utilities.css?v=20260914-i18n1"><link rel="stylesheet" href="compact-layout.css?v=20260922-java"><link rel="stylesheet" href="chapter.css?v=20260920-front"><link rel="stylesheet" href="exercise-study.css?v=20260922-java"><link rel="stylesheet" href="practice-hints.css?v=20261012-progressive"><link rel="stylesheet" href="workspace-layout.css?v=20260922-java">
-  <link rel="stylesheet" href="timed-practice.css?v=20261206-public-scoring">
+  <link rel="stylesheet" href="timed-practice.css?v=20261206-fullscreen">
 </head>
 <body>
   <header><div class="brand"><span class="brand-mark" aria-hidden="true">&lt;/&gt;</span><div><span class="eyebrow">DAEJEON UNIVERSITY / COMPUTER ENGINEERING</span><h1>Algorithm Lab <span>알고리즘 코딩 실습</span></h1></div></div><div class="status"><span id="engine">Python 준비 중…</span><button id="retry" hidden>다시 연결</button><strong id="progress">0 / 12 해결</strong></div></header>
@@ -32,7 +32,6 @@
           <span>남은 시간</span><strong id="timed-clock">02:00:00</strong>
         </div>
         <button id="timed-start" class="primary" type="button" hidden>연습 시작</button>
-        <button id="timed-fullscreen" type="button" hidden>전체 화면</button>
         <button id="timed-end" class="primary" type="button" hidden>최종 제출</button>
       </div>
     </div>
@@ -110,10 +109,10 @@
     <div class="dialog-actions"><button id="timed-return" type="button" autofocus>계속 풀기</button><button id="timed-confirm-end" class="primary" type="button">최종 제출</button></div>
   </dialog>
   <dialog id="timed-focus-dialog" aria-labelledby="timed-focus-title">
-    <h2 id="timed-focus-title">전체 화면으로 연습을 계속하세요</h2>
-    <p>작성한 답안은 저장되어 있습니다. 이 화면에서도 연습 시간이 계속 흐릅니다.</p>
+    <h2 id="timed-focus-title">전체 화면으로 돌아와 주세요</h2>
+    <p>전체 화면으로 돌아오면 이어서 풀 수 있습니다. 답안은 저장되어 있으며 연습 시간은 계속 흐릅니다.</p>
+    <p id="timed-focus-note" role="alert" hidden></p>
     <div class="dialog-actions">
-      <button id="timed-focus-continue" type="button">전체 화면 없이 계속</button>
       <button id="timed-focus-enter" class="primary" type="button" autofocus>전체 화면으로 돌아가기</button>
     </div>
   </dialog>
@@ -133,7 +132,7 @@
   <script src="vendor/codemirror/closebrackets.js"></script>
   <script src="vendor/codemirror/comment.js"></script>
   <script src="editor.js?v=20260922-java"></script>
-  <script src="timed-practice.js?v=20261206-instant-hints"></script>
+  <script src="timed-practice.js?v=20261206-fullscreen"></script>
   <script src="cloud.js?v=20261206-timed-entry"></script>
   <script src="compact-layout.js?v=20260922-java"></script>
   <script src="workspace-layout.js?v=20260922-java"></script>
@@ -150,8 +149,8 @@
 <script src="judge-reminder.js?v=20261206-timed"></script>
 <script src="final-exam-contracts.js?v=20261115-ch9-pair-reviewed"></script>
 <script src="custom-inputs.js?v=20261115-ch9-pair-reviewed"></script>
-<script src="custom-ui.js?v=20261206-timed"></script>
-<script src="app.js?v=20261206-public-scoring"></script>
+<script src="custom-ui.js?v=20261206-fullscreen"></script>
+<script src="app.js?v=20261206-fullscreen"></script>
 <script src="peer-review-link.js?v=20261206-timed"></script>
 <script src="browser-reset.js?v=20260922-java"></script>
 <script defer src="/js/site-analytics.js?v=20260919-1"></script>
