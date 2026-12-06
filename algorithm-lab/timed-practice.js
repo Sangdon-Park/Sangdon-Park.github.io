@@ -122,13 +122,17 @@ function timedText(id, value) {
   if (node.textContent !== value) node.textContent = value;
 }
 
+function timedHintDelay() {
+  const next = Math.max(timed.nextAttempt, Date.parse(timed.run?.nextHintAt) || 0);
+  return Math.max(0, Math.ceil((next - timedNow()) / 1000));
+}
+
 function timedUpdate() {
   if (!timedMode) return;
   const phase = timedPhase();
   const active = phase === 'active';
   const p = problems[index];
   const key = p ? timedAnswerKey(p.id, language) : '';
-  const next = Math.max(timed.nextAttempt, Date.parse(timed.run?.nextHintAt) || 0);
   const duration = timed.run ? Date.parse(timed.run.deadlineAt) - timedNow() : 7_200_000;
   timedText('timed-clock', phase === 'complete' ? '00:00:00' : timedDuration(duration));
   $('timed-clock').classList.toggle('urgent', active && duration <= 300_000);
@@ -160,12 +164,18 @@ function timedUpdate() {
   }
   const hint = timed.hints[key];
   const solved = p && timedSolved(p, [language]);
-  const timeLeft = Math.max(0, Math.ceil((next - timedNow()) / 1000));
+  const timeLeft = timedHintDelay();
+  $('timed-hint-request').disabled = !timedIsActive() || !p || solved || !!timed.pending
+    || timed.syncing || !navigator.onLine || timeLeft > 0;
   timedText('timed-hint-caption', solved ? '채점 통과' : hint?.source === 'basic' ? '기본 한 줄 힌트' : 'AI 한 줄 힌트');
-  timedText('timed-hint', phase !== 'active' ? '연습을 시작하면 20초 간격으로 힌트를 확인합니다.'
-    : solved ? '현재 코드가 전체 검사를 통과했습니다.' : hint?.hint || '코드를 쓰면서 한 줄 힌트를 확인하세요.');
-  timedText('timed-hint-next', !active || solved ? '' : timed.hintNote || (timed.pending === 'hint'
-    ? '현재 코드 확인 중' : timeLeft ? '다음 확인까지 ' + timeLeft + '초' : '코드를 입력하면 힌트를 확인합니다.'));
+  const hintText = phase === 'complete' ? '연습이 끝났습니다.'
+    : !active ? '연습을 시작하면 한 줄 힌트를 요청할 수 있습니다.'
+    : solved ? '현재 코드가 전체 검사를 통과했습니다.'
+    : hint?.hint || '막힐 때 AI 힌트 받기를 눌러 주세요.';
+  timedText('timed-hint', hintText);
+  timedText('timed-hint-next', !active || solved ? '' : timed.pending === 'hint' ? '힌트를 고르는 중입니다.'
+    : !navigator.onLine ? '인터넷 연결을 확인해 주세요.'
+    : timeLeft ? '다시 요청하기까지 ' + timeLeft + '초' : timed.hintNote);
 }
 
 function timedEvidence(p, code) {
@@ -181,13 +191,11 @@ function timedEvidence(p, code) {
   }
 }
 
-async function timedMaybeHint() {
-  if (!timedIsActive() || timed.pending || timed.syncing || document.hidden || !navigator.onLine) return;
-  if (timedNow() < Math.max(timed.nextAttempt, Date.parse(timed.run.nextHintAt) || 0)) return;
+async function timedRequestHint() {
+  if (!timedIsActive() || timed.pending || timed.syncing || !navigator.onLine || timedHintDelay()) return;
   const p = problems[index];
   if (!p || timedSolved(p, [language])) return;
   const code = getCode();
-  if (!code.trim()) return;
   const key = timedAnswerKey(p.id, language);
   const evidence = timedEvidence(p, code);
   const activeAccount = timed.account;
@@ -197,11 +205,11 @@ async function timedMaybeHint() {
   timedUpdate();
   try {
     const data = await labRequest('timed-practice-hint', {
-      problem: p.id, language, code, ...evidence, previous: timed.hints[key]?.hintId,
+      trigger: 'click', problem: p.id, language, code, ...evidence, previous: timed.hints[key]?.hintId,
     }, cloud.session.token, {signal: AbortSignal.timeout(12_000)});
     if (timed.account !== activeAccount) return;
     timedAcceptRun(data);
-    if (data.state === 'wait') timed.nextAttempt = timedNow() + 300;
+    timed.nextAttempt = 0;
     if (data.state === 'claimed' && typeof data.hint === 'string' && data.hint.length <= 80
       && ['openai', 'basic'].includes(data.source) && Number.isInteger(data.hintId)) {
       timed.hints[key] = {hint: data.hint, hintId: data.hintId, source: data.source};
@@ -209,7 +217,7 @@ async function timedMaybeHint() {
     }
   } catch (error) {
     if (error.retryAfter) timed.nextAttempt = timedNow() + Math.max(20, error.retryAfter) * 1000;
-    timed.hintNote = '힌트 연결 대기 중';
+    timed.hintNote = '힌트를 받지 못했습니다. 다시 눌러 주세요.';
   } finally {
     if (timed.pending === 'hint') timed.pending = null;
     timedUpdate();
@@ -261,14 +269,12 @@ function initTimedPractice() {
     void timedRequest('finish');
   };
   $('timed-download').onclick = timedDownload;
+  $('timed-hint-request').onclick = timedRequestHint;
   [...$('chapter').options].filter(option => Number(option.value) < 6).forEach(option => option.remove());
   $('account-description').textContent = '실습 계정을 연결한 뒤 2시간 연습을 시작할 수 있습니다.';
   $('account-help').textContent = '같은 브라우저에서 답안을 이어서 풀 수 있습니다. AI 힌트를 고를 때 현재 코드가 OpenAI에 전송됩니다.';
   $('account-submit').textContent = '실습 계정 연결';
-  setInterval(() => {
-    timedUpdate();
-    void timedMaybeHint();
-  }, 500);
+  setInterval(timedUpdate, 500);
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && timed.account) {
       void timedRequest('status');

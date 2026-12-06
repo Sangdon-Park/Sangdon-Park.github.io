@@ -54,10 +54,11 @@ async function run() {
       if (body.action === 'timed-practice-start' && !started) {
         started = now;
         deadline = now + 7_200_000;
-        next = now + 20_000;
+        next = now;
       }
       if (body.action === 'timed-practice-finish') finished = now;
       if (body.action === 'timed-practice-hint') {
+        assert.equal(body.trigger, 'click');
         assert.equal(body.problem, 'F06-01-v3');
         assert.equal(body.language, 'python');
         assert.doesNotMatch(JSON.stringify(body), /학번|로컬검증|00000000/);
@@ -87,8 +88,10 @@ async function run() {
     await page.locator('#account-name').fill(student.name);
     await page.locator('#account-submit').click();
     await page.locator('#timed-start:enabled').waitFor();
+    const hintButton = page.locator('#timed-hint-request');
     assert.equal(await page.locator('#title').innerText(), '1부터 n까지의 합');
     assert.equal(await page.locator('#judge').isDisabled(), true);
+    assert.equal(await hintButton.isDisabled(), true);
     assert.equal(await page.locator('.ai-hint-panel').isVisible(), false);
     await page.evaluate(([key]) => localStorage.setItem(key, 'normal-draft-sentinel'), [normalKey]);
     for (const [chapter, ...ids] of marks) {
@@ -100,12 +103,18 @@ async function run() {
     await page.locator('#timed-end').waitFor();
     assert.equal(countHints(), 0);
     await page.evaluate(code => editor.setValue(code), answer);
-    await advance(19_000);
+    await advance(1_000);
     assert.equal(countHints(), 0);
-    await advance(1_250);
+    assert.equal(await hintButton.isEnabled(), true);
+    await hintButton.click();
     await page.waitForFunction(() => document.querySelector('#timed-hint').textContent.includes('마지막 숫자'));
     assert.equal(countHints(), 1);
-    await advance(20_250);
+    assert.equal(await hintButton.isDisabled(), true);
+    await advance(19_000);
+    assert.equal(await hintButton.isDisabled(), true);
+    await advance(21_250);
+    assert.equal(countHints(), 1, 'Cooldown completion must not request another hint.');
+    await hintButton.click();
     await page.waitForFunction(() => document.querySelector('#timed-hint-caption').textContent === '기본 한 줄 힌트');
     assert.equal(countHints(), 2);
     await page.reload();
@@ -121,6 +130,7 @@ async function run() {
     await page.locator('#timed-download').waitFor();
     assert.equal(await page.locator('#timed-clock').innerText(), '00:00:00');
     assert.equal(await page.locator('#judge').isDisabled(), true);
+    assert.equal(await hintButton.isDisabled(), true);
     assert.equal(countHints(), 2);
     const download = page.waitForEvent('download');
     await page.locator('#timed-download').click();
@@ -136,7 +146,7 @@ async function run() {
     assert.deepEqual(await page.locator('#problems .problem-id').allTextContents(), ['6-2', '6-3', '6-4']);
     assert.equal(await page.locator('#timed-panel').isVisible(), false);
     assert.deepEqual(browserErrors, []);
-    console.log('Browser login, 15 tasks, 20-second cadence, reload, scoring, expiry, download, and original practice passed.');
+    console.log('Browser login, 15 tasks, click-only hints, 20-second cooldown, reload, scoring, expiry, download, and original practice passed.');
   } finally {
     await browser.close();
     await new Promise(resolve => server.close(resolve));

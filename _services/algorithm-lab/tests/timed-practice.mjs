@@ -52,6 +52,7 @@ test('40 active students have independent hints, two tabs share the same server 
   let now = examStart;
   const sessions = new Map();
   let usage = 0;
+  let hintClaims = 0;
   const fixture = createHandler({env, fetcher: async (url, options) => {
     if (url.startsWith('https://api.openai.com/')) {
       usage++;
@@ -68,12 +69,13 @@ test('40 active students have independent hints, two tabs share the same server 
     assert.equal(p_edition, TIMED_EDITION);
     let run = sessions.get(p_student);
     if (p_action === 'start' && !run) {
-      run = {started: now, deadline: now + 7_200_000, next: now + 20_000, finished: null};
+      run = {started: now, deadline: now + 7_200_000, next: now, finished: null};
       sessions.set(p_student, run);
     }
     assert.ok(run);
     if (p_action === 'finish') run.finished ??= now;
     let state = run.finished || now >= run.deadline ? 'complete' : 'active';
+    if (p_action === 'hint') hintClaims++;
     if (state === 'active' && p_action === 'hint') {
       state = now < run.next ? 'wait' : 'claimed';
       if (state === 'claimed') run.next = now + 20_000;
@@ -91,25 +93,28 @@ test('40 active students have independent hints, two tabs share the same server 
   }));
   const initial = await (await request(tokens[0], 'start')).json();
   assert.equal(Date.parse(initial.deadlineAt) - Date.parse(initial.startedAt), 7_200_000);
+  assert.equal(initial.nextHintAt, initial.startedAt);
   const joined = await Promise.all(tokens.slice(1).map(token => request(token, 'start')));
   assert.ok(joined.every(result => result.ok));
-  assert.equal((await (await request(tokens[0], 'hint', input)).json()).state, 'wait');
+  const staleRequest = await request(tokens[0], 'hint', input);
+  assert.equal(staleRequest.status, 400);
+  assert.equal(hintClaims, 0);
   assert.equal(usage, 0);
 
-  now += 20_000;
-  const responses = await Promise.all([...tokens, tokens[0]].map(async token => (await request(token, 'hint', input)).json()));
+  const clicked = {...input, trigger: 'click'};
+  const responses = await Promise.all([...tokens, tokens[0]].map(async token => (await request(token, 'hint', clicked)).json()));
   assert.equal(responses.filter(result => result.source === 'openai').length, 40);
   assert.equal(responses.filter(result => result.state === 'wait').length, 1);
   assert.equal(usage, 40);
-  const bad = await request(tokens[0], 'hint', {...input, problem: 'F07-04'});
+  const bad = await request(tokens[0], 'hint', {...clicked, problem: 'F07-04'});
   assert.equal(bad.status, 400);
   now += 500;
   const resumed = await (await request(tokens[0], 'start')).json();
   assert.equal(resumed.deadlineAt, initial.deadlineAt);
   await request(tokens[0], 'finish');
   now += 20_000;
-  assert.equal((await (await request(tokens[0], 'hint', input)).json()).state, 'complete');
+  assert.equal((await (await request(tokens[0], 'hint', clicked)).json()).state, 'complete');
   now = examStart + 7_200_000;
-  assert.equal((await (await request(tokens[1], 'hint', input)).json()).state, 'complete');
+  assert.equal((await (await request(tokens[1], 'hint', clicked)).json()).state, 'complete');
   assert.equal(usage, 40);
 });

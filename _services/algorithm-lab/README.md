@@ -12,11 +12,13 @@ deadline, completion time, and hint usage for the timed session.
 Set `ALGOLAB_TIMED_OPENAI_API_KEY` in the project's Edge Function secrets.
 `ALGOLAB_TIMED_OPENAI_MODEL` defaults to `gpt-4.1-mini`. OpenAI receives an excerpt
 of the current code, the problem topic, and a short execution signal to pick an
-authored hint. The API sends one hint per 20 seconds when the editor is open on
-an unsolved answer. The database enforces the interval across tabs. The service
-shows a labeled basic hint when the provider is unavailable.
+authored hint. Students click **AI 힌트 받기** when they want help. The database
+allows the first request at once and enforces 20 seconds between accepted
+requests across tabs. The service shows a labeled basic hint when the provider
+is unavailable.
 
-Apply `supabase/migrations/20261206090000_timed_practice.sql`, deploy the
+Apply `supabase/migrations/20261206090000_timed_practice.sql` and
+`supabase/migrations/20261206133800_timed_manual_hints.sql`, deploy the
 `algorithm-lab` Edge Function, and publish the static files. Verify with
 `node --test _services/algorithm-lab/tests/timed-practice.mjs` and
 `node _services/algorithm-lab/tests/timed-practice-browser.cjs`. The browser test

@@ -30,6 +30,7 @@
 }
 #timed-hint-panel strong { color: #c1edb2; font-size: .85rem; }
 #timed-hint-panel p { font-size: .92rem; }
+#timed-hint-request { margin-inline-start: auto; }
 
 .timed-mode :is(#timed-entry, #clear-browser, .ai-hint-panel, .problem-content > details,
   #practice-hints, #cloud-import, #cloud-history, #cloud-section) {

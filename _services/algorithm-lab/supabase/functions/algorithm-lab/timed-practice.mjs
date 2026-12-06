@@ -31,6 +31,9 @@ export function timedHintKey(env) {
 }
 
 function checkInput(body, fail) {
+  if (body.trigger !== 'click') {
+    fail(400, '페이지를 새로고침하고 AI 힌트 받기 버튼을 눌러 주세요.');
+  }
   if (!Object.hasOwn(prompts, body.problem) || !languages.has(body.language)
       || typeof body.code !== 'string' || body.code.length > 20_000) {
     fail(400, '문제와 작성 언어를 확인하세요.');
