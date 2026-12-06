@@ -10,10 +10,8 @@ const types = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
 const student = {id: 'timed-qa-only', section: '01', student_no: '00000000', name: '로컬검증'};
 const normalKey = 'dju-algorithm-lab-v1:account:' + student.id;
 const localClassroom = 'https://tltrbkttwzvwghaplurl.supabase.co/functions/v1/algorithm-lab';
-const marks = [
-  ['6', '6-1', '6-2', '6-3'], ['7', '7-1', '7-2', '7-3'], ['8', '8-1', '8-2', '8-3'],
-  ['9', '9-1', '9-2', '9-3'], ['10', '10-1', '10-2', '10-3'],
-];
+const questionIds = ['6-1', '6-2', '6-3', '7-1', '7-2', '7-3', '8-1', '8-2', '8-3', '9-1',
+  '9-2', '9-3', '10-1', '10-2', '10-3'];
 const answer = 'def sum_to_n(n):\n    return n * (n + 1) // 2';
 
 const server = http.createServer(async (request, response) => {
@@ -81,6 +79,9 @@ async function run() {
       await page.clock.fastForward(ms);
     };
     const countHints = () => actions.filter(action => action === 'timed-practice-hint').length;
+    const fullscreen = () => page.waitForFunction(() => document.fullscreenElement === document.documentElement);
+    const focusDialog = page.locator('#timed-focus-dialog[open]');
+    const question = number => page.locator('#timed-questions button').nth(number - 1);
 
     await page.goto(base + '/algorithm-lab/?mode=timed');
     await page.locator('#account-dialog[open]').waitFor();
@@ -89,20 +90,43 @@ async function run() {
     await page.locator('#account-submit').click();
     await page.locator('#timed-start:enabled').waitFor();
     const hintButton = page.locator('#timed-hint-request');
-    assert.equal(await page.locator('#title').innerText(), '1부터 n까지의 합');
+    assert.equal(await page.locator('main').isVisible(), false);
+    assert.equal(await page.locator('#cloud-logout').isVisible(), true);
     assert.equal(await page.locator('#judge').isDisabled(), true);
     assert.equal(await hintButton.isDisabled(), true);
-    assert.equal(await page.locator('.ai-hint-panel').isVisible(), false);
     await page.evaluate(([key]) => localStorage.setItem(key, 'normal-draft-sentinel'), [normalKey]);
-    for (const [chapter, ...ids] of marks) {
-      await page.locator('#chapter').selectOption(chapter);
-      assert.deepEqual(await page.locator('#problems .problem-id').allTextContents(), ids);
-    }
-    await page.locator('#chapter').selectOption('6');
     await page.locator('#timed-start').click();
     await page.locator('#timed-end').waitFor();
+    await fullscreen();
+    assert.equal(await page.locator('#title').innerText(), '1부터 n까지의 합');
+    assert.equal(await page.locator('#cloud-logout').isVisible(), false);
+    assert.equal(await page.locator('.ai-hint-panel').isVisible(), false);
+    assert.equal(await page.locator('#chapter').isVisible(), false);
+    assert.deepEqual(await page.locator('#timed-questions button').evaluateAll(buttons =>
+      buttons.map(button => button.title.split(' · ')[0])), questionIds);
+    assert.equal(await question(1).getAttribute('aria-current'), 'step');
+    await question(15).click();
+    assert.match(await page.locator('#timed-question-label').innerText(), /문제 15 \/ 15 · 10장 3번/);
+    await page.locator('#timed-next').click();
+    await page.locator('#timed-end-confirm[open]').waitFor();
+    assert.match(await page.locator('#timed-confirm-count').innerText(), /미작성 문항은 15개/);
+    await page.locator('#timed-return').click();
+    await page.locator('#timed-previous').click();
+    assert.equal(await question(14).getAttribute('aria-current'), 'step');
+    await question(1).click();
+
+    await page.evaluate(() => document.exitFullscreen());
+    await focusDialog.waitFor();
+    const leftAt = await page.locator('#timed-clock').innerText();
+    await advance(2_000);
+    assert.notEqual(await page.locator('#timed-clock').innerText(), leftAt);
+    await page.locator('#timed-focus-enter').click();
+    await fullscreen();
+    await focusDialog.waitFor({state: 'hidden'});
     assert.equal(countHints(), 0);
     await page.evaluate(code => editor.setValue(code), answer);
+    assert.match(await question(1).getAttribute('aria-label'), /· 작성$/);
+    assert.equal(await page.locator('#timed-answered').innerText(), '1 / 15 작성');
     await advance(1_000);
     assert.equal(countHints(), 0);
     assert.equal(await hintButton.isEnabled(), true);
@@ -119,15 +143,24 @@ async function run() {
     assert.equal(countHints(), 2);
     await page.reload();
     await page.locator('#timed-end').waitFor();
+    await focusDialog.waitFor();
+    await page.locator('#timed-focus-continue').click();
     assert.equal(await page.evaluate(() => getCode()), answer);
     assert.notEqual(await page.locator('#timed-clock').innerText(), '02:00:00');
     await page.locator('#judge:enabled').waitFor({timeout: 180_000});
     await page.locator('#judge').click();
     await page.waitForFunction(() => document.querySelector('#timed-solved').textContent === '1 / 15 해결');
+    assert.match(await question(1).getAttribute('aria-label'), /채점 통과$/);
     await page.setViewportSize({width: 390, height: 844});
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2));
+    await page.locator('#timed-code-jump').click();
+    assert.ok((await page.locator('.coding').boundingBox()).y < 150);
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    assert.equal(Math.round((await page.locator('#timed-panel').boundingBox()).y), 0);
     await advance(7_200_000);
     await page.locator('#timed-download').waitFor();
+    assert.equal(await page.locator('#timed-receipt-title').innerText(), '수고 많으셨습니다.');
+    assert.match(await page.locator('#timed-receipt-note').innerText(), /제한 시간이 끝났습니다/);
     assert.equal(await page.locator('#timed-clock').innerText(), '00:00:00');
     assert.equal(await page.locator('#judge').isDisabled(), true);
     assert.equal(await hintButton.isDisabled(), true);
@@ -138,6 +171,30 @@ async function run() {
     assert.equal(report.total, 15);
     assert.equal(report.solved, 1);
     assert.equal(report.answers[0].answers.python.code, answer);
+    await page.locator('#timed-review').click();
+    assert.match(await page.locator('#result').innerText(), /저장된 채점 결과/);
+    assert.equal(await page.evaluate(() => editor.getOption('readOnly')), true);
+    assert.equal(await hintButton.isVisible(), false);
+    await question(2).click();
+    assert.match(await page.locator('#result').innerText(), /작성한 답안이 없습니다/);
+    await page.locator('#timed-review').click();
+    assert.equal(await page.locator('main').isVisible(), false);
+
+    started = deadline = finished = next = undefined;
+    await page.evaluate(account => localStorage.removeItem('dju-algorithm-lab-timed-v1:session:' + account), student.id);
+    await page.goto(base + '/algorithm-lab/?mode=timed');
+    await page.locator('#timed-start:enabled').click();
+    await fullscreen();
+    await page.locator('#timed-end:enabled').click();
+    await page.locator('#timed-confirm-end').click();
+    await page.locator('#timed-receipt').waitFor();
+    await page.waitForFunction(() => !document.fullscreenElement);
+    assert.equal(actions.filter(action => action === 'timed-practice-finish').length, 1);
+    assert.match(await page.locator('#timed-receipt-note').innerText(), /연습을 마쳤습니다/);
+    await page.locator('#cloud-logout').click();
+    await page.locator('#account-dialog[open]').waitFor();
+    assert.ok(actions.includes('logout'));
+    assert.equal(await page.evaluate(() => localStorage.getItem('dju-algolab-session')), null);
     assert.equal(await page.evaluate(key => localStorage.getItem(key), normalKey), 'normal-draft-sentinel');
     assert.ok(!actions.some(action => ['submit', 'draft', 'ai-hint'].includes(action)));
 
@@ -146,7 +203,7 @@ async function run() {
     assert.deepEqual(await page.locator('#problems .problem-id').allTextContents(), ['6-2', '6-3', '6-4']);
     assert.equal(await page.locator('#timed-panel').isVisible(), false);
     assert.deepEqual(browserErrors, []);
-    console.log('Browser login, 15 tasks, click-only hints, 20-second cooldown, reload, scoring, expiry, download, and original practice passed.');
+    console.log('Browser login, fullscreen and restore, exam navigation, manual hints, scoring, expiry, submission, review, download, and ordinary practice passed.');
   } finally {
     await browser.close();
     await new Promise(resolve => server.close(resolve));

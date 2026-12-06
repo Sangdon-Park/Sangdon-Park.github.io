@@ -9,7 +9,7 @@ const orderedChapter = value => problems.filter(p=>(p.chapter||1)===value&&!LAB_
 const chapterProblems = () => orderedChapter(chapter);
 const firstInChapter = value => problems.indexOf(orderedChapter(value)[0]);
 const answerKey = id => language==='python'?id:language+':'+id;
-const starter = p => language==='java'?javaView(p).starter:language==='c'?C_PROBLEMS[p.id].starter:p.starter;
+const starter = (p, lang = language) => lang==='java'?javaView(p).starter:lang==='c'?C_PROBLEMS[p.id].starter:p.starter;
 const languageName = () => ({python:'Python',c:'C',java:'Java'})[language];
 const expectedText=(p,value)=>p.exactInteger?String(value):JSON.stringify(value);
 function persist(){try{localStorage.setItem(KEY,JSON.stringify(saved));}catch(_){$('result').textContent=T('브라우저 저장 공간을 사용할 수 없습니다. 답안을 내려받아 보관하세요.');}}
@@ -111,6 +111,7 @@ function show(i){
   syncPracticeLayout(p);
   $('case-results').replaceChildren();$('repair-note').hidden=true;$('next').hidden=true;setResult(restored?T('기존 중복 문제의 답안을 불러왔습니다. PPTX 조건으로 채점하기를 눌러 확인하세요.'):T('코드를 작성한 뒤 예시 실행 또는 채점하기를 누르세요.'));renderNav();
   timedUpdate();
+  timedReviewResult();
 }
 function armTimeout(ms){
   clearTimeout(timer);timer=setTimeout(()=>{if(job&&job.mode==='judge')cloudAttempt(job,{error:T('시간 제한 초과')});busy=false;ready=false;worker.terminate();controls();$('retry').hidden=false;$('engine').textContent=T('실행 중단');setResult(T('시간 제한을 넘겨 중단했습니다. 반복 조건과 변수 갱신을 확인하세요. 답안을 수정한 뒤 다시 연결을 눌러주세요.'),'error');},ms);
@@ -156,7 +157,7 @@ function finish(report){
     const unsolved=p=>!(saved.passed[answerKey(p.id)]&&saved.passed[answerKey(p.id)].code===saved.answers[answerKey(p.id)]);
     const candidate=ordered.slice(position+1).find(unsolved)||ordered.find(unsolved);
     const next=problems.indexOf(candidate);
-    if(next>=0){$('next').hidden=false;$('next').onclick=()=>moveToProblem(next);}
+    if(!timedMode&&next>=0){$('next').hidden=false;$('next').onclick=()=>moveToProblem(next);}
   }else{delete saved.passed[answerKey(job.pid)];persist();renderNav();setResult(`${T("다시 도전해 보세요. ")}${report.passed}/${report.total}${T(timedMode?"개 검사 통과. 코드를 수정하고 다시 채점하세요.":"개 검사 통과. 아래에서 실패한 입력과 반환값을 확인하세요.")}`,'error');}
 }
 $('code').addEventListener('input',()=>{invalidateCustomResult();saved.answers[answerKey(problems[index].id)]=$('code').value;persist();renderNav();cloudDraft(problems[index].id,language,$('code').value);});
@@ -217,4 +218,8 @@ Promise.all(banks.map(file=>fetch(file).then(r=>{if(!r.ok)throw new Error();retu
   else if(requestedChapter >= (timedMode?6:1) && requestedChapter<=10)index=firstInChapter(requestedChapter);
   if(index<0)index=0;
   show(index);boot();requirePracticeAccount();
-}).catch(()=>{setResult(T('문제 파일을 불러오지 못했습니다. 페이지를 새로고침하세요.'),'error');});
+}).catch(()=>{
+  const message=T('문제 파일을 불러오지 못했습니다. 페이지를 새로고침하세요.');
+  setResult(message,'error');
+  if(timedMode){timed.note=message;timedUpdate();}
+});

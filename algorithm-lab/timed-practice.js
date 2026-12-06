@@ -3,6 +3,7 @@ const timedLanguages = ['python', 'c', 'java'];
 const timed = {
   account: null, run: null, time: 0, anchor: 0, hints: {},
   nextAttempt: 0, pending: null, syncing: false, lastPhase: '', note: '', hintNote: '',
+  enteringFullscreen: false, windowed: false, reviewing: false,
 };
 
 function timedProblems(bank) {
@@ -59,6 +60,7 @@ function timedUseAccount(id) {
     timed.run = null;
     timed.time = timed.nextAttempt = 0;
     timed.hints = {};
+    timed.windowed = false;
     try {
       const data = JSON.parse(localStorage.getItem(timedCacheKey()));
       if (data?.run && Number.isFinite(Date.parse(data.run.deadlineAt))) timed.run = data.run;
@@ -91,6 +93,7 @@ async function timedRequest(action) {
   } finally {
     timed.syncing = false;
     if (timed.pending === action) timed.pending = null;
+    if (action === 'start' && timedPhase() !== 'active') timedExitFullscreen();
     timedUpdate();
     if (action !== 'status') controls();
   }
@@ -107,8 +110,58 @@ function timedSolved(p, languages = timedLanguages) {
   });
 }
 
+function timedHasAnswer(p, lang) {
+  const code = saved.answers[timedAnswerKey(p.id, lang)];
+  return typeof code === 'string' && code.trim() !== '' && code.trim() !== starter(p, lang).trim();
+}
+
+function timedMove(i) {
+  if (busy || !problems[i]) return;
+  moveToProblem(i);
+  window.scrollTo(0, 0);
+  $('title').focus({preventScroll: true});
+}
+
+function timedConfirmSubmit() {
+  if (!timedIsActive() || $('timed-end').disabled) return;
+  const written = $('timed-progress').value;
+  timedText('timed-confirm-count', '작성한 문항은 ' + written + '개, 미작성 문항은 ' + (15 - written) + '개입니다.');
+  $('timed-end-confirm').showModal();
+}
+
 function timedRefreshProgress() {
-  if (timedMode) $('timed-solved').textContent = problems.filter(p => timedSolved(p)).length + ' / 15 해결';
+  if (!timedMode || !problems.length) return;
+  const nav = $('timed-questions');
+  if (!nav.children.length) {
+    for (const [i, p] of problems.entries()) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = String(i + 1).padStart(2, '0');
+      button.title = p.displayId + ' · ' + p.title;
+      button.onclick = () => timedMove(i);
+      nav.append(button);
+    }
+  }
+  let written = 0;
+  let solved = 0;
+  for (const [i, p] of problems.entries()) {
+    const passed = timedSolved(p);
+    const answered = passed || timedLanguages.some(lang => timedHasAnswer(p, lang));
+    if (answered) written++;
+    if (passed) solved++;
+    const button = nav.children[i];
+    button.classList.toggle('answered', answered);
+    button.classList.toggle('passed', passed);
+    button.setAttribute('aria-current', i === index ? 'step' : 'false');
+    button.setAttribute('aria-label', (i + 1) + '번 문항 · ' + p.displayId + ' · ' +
+      (passed ? '채점 통과' : answered ? '작성' : '미작성'));
+  }
+  const p = problems[index];
+  timedText('timed-question-label', '문제 ' + (index + 1) + ' / 15 · ' + p.chapter + '장 ' + p.examOrder + '번');
+  $('timed-progress').value = written;
+  timedText('timed-answered', written + ' / 15 작성');
+  timedText('timed-solved', solved + ' / 15 해결');
+  timedText('timed-receipt-count', '작성 ' + written + ' / 15문항 · 해결 ' + solved + ' / 15문항');
 }
 
 function timedDuration(ms) {
@@ -127,6 +180,55 @@ function timedHintDelay() {
   return Math.max(0, Math.ceil((next - timedNow()) / 1000));
 }
 
+function timedFullscreenSupported() {
+  return Boolean(document.fullscreenEnabled && document.documentElement.requestFullscreen);
+}
+
+function timedExitFullscreen() {
+  if (document.fullscreenElement === document.documentElement) document.exitFullscreen().catch(() => {});
+}
+
+async function timedEnterFullscreen() {
+  if (!timedFullscreenSupported() || document.fullscreenElement || timed.enteringFullscreen) return;
+  timed.enteringFullscreen = true;
+  try {
+    await document.documentElement.requestFullscreen();
+    timed.windowed = false;
+    if (timedPhase() !== 'active' && timed.pending !== 'start') timedExitFullscreen();
+  } catch {
+    timed.windowed = true;
+  } finally {
+    timed.enteringFullscreen = false;
+    timedUpdate();
+  }
+}
+
+function timedUpdateFullscreen(active) {
+  const fullscreen = Boolean(document.fullscreenElement);
+  const supported = timedFullscreenSupported();
+  $('timed-fullscreen').hidden = !active || !supported || fullscreen;
+  $('timed-fullscreen').disabled = timed.enteringFullscreen;
+  $('timed-focus-enter').disabled = timed.enteringFullscreen;
+  const dialog = $('timed-focus-dialog');
+  const needsFocus = active && supported && !fullscreen && !timed.windowed && !timed.enteringFullscreen;
+  if (!needsFocus && dialog.open) dialog.close();
+  if (needsFocus && !dialog.open && !$('account-dialog').open && !$('timed-end-confirm').open) dialog.showModal();
+}
+
+function timedReviewResult() {
+  if (!timedMode || timedPhase() !== 'complete' || !timed.reviewing) return;
+  const p = problems[index];
+  const key = timedAnswerKey(p.id, language);
+  const record = saved.timedResults?.[key];
+  if (record && record.code === saved.answers[key]) {
+    setResult('저장된 채점 결과 · ' + record.passed + ' / ' + record.total + '개 통과',
+      record.passed === record.total ? 'success' : '');
+  } else {
+    setResult(timedHasAnswer(p, language) ? '현재 답안의 채점 기록이 없습니다.' : '이 언어로 작성한 답안이 없습니다.');
+  }
+  $('execution-results').open = true;
+}
+
 function timedUpdate() {
   if (!timedMode) return;
   const phase = timedPhase();
@@ -136,22 +238,37 @@ function timedUpdate() {
   const duration = timed.run ? Date.parse(timed.run.deadlineAt) - timedNow() : 7_200_000;
   timedText('timed-clock', phase === 'complete' ? '00:00:00' : timedDuration(duration));
   $('timed-clock').classList.toggle('urgent', active && duration <= 300_000);
+  const student = cloud.expired ? null : cloud.session?.student;
+  timedText('timed-identity', student
+    ? student.section + '분반 · ' + student.student_no + ' ' + student.name + ' · 6~10장'
+    : '6~10장 · 15문항');
   $('timed-start').hidden = phase !== 'ready';
   $('timed-start').disabled = timed.syncing;
   $('timed-end').hidden = !active;
   $('timed-end').disabled = busy || timed.syncing;
-  $('timed-download').hidden = phase !== 'complete';
-  timedText('timed-run-note', timed.note || ({
+  $('timed-receipt').hidden = phase !== 'complete';
+  const note = timed.note || ({
     connect: '반·학번·이름으로 실습 계정에 연결하세요.',
-    ready: '시작하면 2시간이 흐릅니다. 각 장의 1~3번, 총 15문제를 연습하세요.',
-    active: '답안은 이 브라우저에 자동 저장됩니다. 문제는 자유롭게 오갈 수 있습니다.',
-    complete: '연습이 끝났습니다. 저장한 코드와 채점 결과를 내려받을 수 있습니다.',
-  })[phase]);
+    ready: '시작하면 2시간이 흐릅니다. 6~10장의 1~3번, 총 15문항을 풀게 됩니다.',
+    active: '',
+    complete: '',
+  })[phase];
+  timedText('timed-run-note', note);
+  $('timed-run-note').hidden = !note;
+
+  $('timed-questions').inert = busy;
+  $('timed-previous').disabled = busy || index === 0;
+  $('timed-next').disabled = busy || (index === problems.length - 1 && (!active || timed.syncing));
+  timedText('timed-next', index === problems.length - 1 && active ? '검토하고 제출 →' : '다음 문항 →');
 
   if (phase !== timed.lastPhase) {
+    const wasActive = timed.lastPhase === 'active';
     timed.lastPhase = phase;
+    document.body.dataset.timedPhase = phase;
+    if (phase !== 'complete' && timed.reviewing) timedToggleReview();
     if (phase === 'complete') {
       if ($('timed-end-confirm').open) $('timed-end-confirm').close();
+      if ($('timed-focus-dialog').open) $('timed-focus-dialog').close();
       if (busy && worker) {
         worker.terminate();
         clearTimeout(timer);
@@ -159,9 +276,17 @@ function timedUpdate() {
         job = null;
       }
       setResult('연습이 끝났습니다. 답안과 채점 결과를 내려받을 수 있습니다.');
+      timedText('timed-receipt-note', timed.run?.finishedAt
+        ? '연습을 마쳤습니다. 저장한 답안과 채점 결과를 확인할 수 있습니다.'
+        : '제한 시간이 끝났습니다. 저장한 답안과 채점 결과를 확인할 수 있습니다.');
+      window.scrollTo(0, 0);
+      if (wasActive) $('timed-receipt-title').focus({preventScroll: true});
     }
+    if (wasActive && !active) timedExitFullscreen();
+    if (active) requestAnimationFrame(() => editor?.refresh());
     controls();
   }
+  timedUpdateFullscreen(active);
   const hint = timed.hints[key];
   const solved = p && timedSolved(p, [language]);
   const timeLeft = timedHintDelay();
@@ -176,6 +301,18 @@ function timedUpdate() {
   timedText('timed-hint-next', !active || solved ? '' : timed.pending === 'hint' ? '힌트를 고르는 중입니다.'
     : !navigator.onLine ? '인터넷 연결을 확인해 주세요.'
     : timeLeft ? '다시 요청하기까지 ' + timeLeft + '초' : timed.hintNote);
+}
+
+function timedToggleReview() {
+  timed.reviewing = timedPhase() === 'complete' && !timed.reviewing;
+  document.body.classList.toggle('timed-reviewing', timed.reviewing);
+  $('timed-review').setAttribute('aria-expanded', String(timed.reviewing));
+  timedText('timed-review', timed.reviewing ? '문항별 답안 접기' : '문항별 답안 확인');
+  if (timed.reviewing) {
+    timedReviewResult();
+    editor?.refresh();
+    $('title').focus();
+  }
 }
 
 function timedEvidence(p, code) {
@@ -260,20 +397,51 @@ function timedDownload() {
 function initTimedPractice() {
   if (!timedMode) return;
   document.body.classList.add('timed-mode');
+  document.title = '알고리즘 실전 코딩 연습 · 대전대학교';
+  document.querySelector('main > aside').prepend($('timed-navigation-template').content.cloneNode(true));
   $('timed-panel').hidden = $('timed-hint-panel').hidden = false;
-  $('timed-start').onclick = () => timedRequest('start');
-  $('timed-end').onclick = () => $('timed-end-confirm').showModal();
+  $('timed-question-label').hidden = $('timed-question-footer').hidden = false;
+  $('timed-code-jump').hidden = false;
+  $('timed-code-jump').onclick = () => document.querySelector('.coding').scrollIntoView({block: 'start'});
+  document.querySelector('#timed-panel .timed-run-actions').append($('cloud-logout'));
+  $('title').tabIndex = -1;
+  const runtime = document.createElement('div');
+  runtime.id = 'timed-runtime';
+  runtime.append($('engine'), $('retry'));
+  document.querySelector('.editor-toolbar').after(runtime);
+  $('timed-start').onclick = () => {
+    void timedEnterFullscreen();
+    void timedRequest('start');
+  };
+  $('timed-end').onclick = timedConfirmSubmit;
   $('timed-return').onclick = () => $('timed-end-confirm').close();
   $('timed-confirm-end').onclick = () => {
     $('timed-end-confirm').close();
     void timedRequest('finish');
   };
   $('timed-download').onclick = timedDownload;
+  $('timed-review').onclick = timedToggleReview;
+  $('timed-fullscreen').onclick = $('timed-focus-enter').onclick = timedEnterFullscreen;
+  $('timed-focus-continue').onclick = () => {
+    timed.windowed = true;
+    timedUpdateFullscreen(timedPhase() === 'active');
+  };
+  $('timed-focus-dialog').addEventListener('cancel', event => event.preventDefault());
+  document.addEventListener('fullscreenchange', () => {
+    timedUpdateFullscreen(timedPhase() === 'active');
+    editor?.refresh();
+  });
+  $('timed-previous').onclick = () => timedMove(index - 1);
+  $('timed-next').onclick = () => {
+    if (index === problems.length - 1) timedConfirmSubmit();
+    else timedMove(index + 1);
+  };
   $('timed-hint-request').onclick = timedRequestHint;
   [...$('chapter').options].filter(option => Number(option.value) < 6).forEach(option => option.remove());
   $('account-description').textContent = '실습 계정을 연결한 뒤 2시간 연습을 시작할 수 있습니다.';
-  $('account-help').textContent = '같은 브라우저에서 답안을 이어서 풀 수 있습니다. AI 힌트를 고를 때 현재 코드가 OpenAI에 전송됩니다.';
+  $('account-help').textContent = '같은 브라우저에서 답안을 이어서 풀 수 있습니다. AI 힌트 받기를 누르면 현재 코드가 OpenAI에 전송됩니다.';
   $('account-submit').textContent = '실습 계정 연결';
+  timedUpdate();
   setInterval(timedUpdate, 500);
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && timed.account) {
