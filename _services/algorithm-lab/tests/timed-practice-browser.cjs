@@ -116,6 +116,8 @@ async function run() {
     await page.locator('#timed-start:enabled').waitFor();
     const hintButton = page.locator('#timed-hint-request');
     const questionInput = page.locator('#timed-hint-question');
+    assert.equal(await questionInput.getAttribute('placeholder'), null);
+    assert.equal(await questionInput.inputValue(), '');
     assert.equal(await page.locator('main').isVisible(), false);
     assert.equal(await page.locator('#cloud-logout').isVisible(), true);
     assert.equal(await page.locator('#judge').isDisabled(), true);

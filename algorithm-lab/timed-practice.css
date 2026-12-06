@@ -277,7 +277,6 @@
   font-size: 12px;
 }
 #timed-hint-question:focus-visible { outline: 2px solid #688b73; outline-offset: 1px; }
-#timed-hint-question::placeholder { color: var(--exam-muted); }
 #timed-hint-request { flex-shrink: 0; padding: 6px 10px; }
 #timed-hint-example span { color: var(--exam-muted); font-size: 11px; }
 #timed-hint-syntax {
