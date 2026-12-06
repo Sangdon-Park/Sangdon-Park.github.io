@@ -173,27 +173,30 @@ test('40 active students have independent hints, two tabs share the same server 
       return Response.json(true);
     }
     assert.ok(url.endsWith('/rpc/dju_algolab_timed_practice'), url);
-    const {p_student, p_edition, p_action, p_attempt = 1} = JSON.parse(options.body);
+    const {p_student, p_edition, p_action, p_attempt = 1, p_answer_attempt = 1} = JSON.parse(options.body);
     assert.equal(p_edition, TIMED_EDITION);
     let run = sessions.get(p_student);
     if (p_action === 'start' && !run) {
-      run = {attempt: 1, started: now, next: now, finished: null};
+      run = {attempt: 1, answerAttempt: 1, started: now, next: now, finished: null};
       sessions.set(p_student, run);
     }
     assert.ok(run);
-    if (p_action === 'restart' && p_attempt === run.attempt && run.finished) {
-      run = {attempt: run.attempt + 1, started: now, next: run.next, finished: null};
+    const matches = p_attempt === run.attempt && p_answer_attempt === run.answerAttempt;
+    if (['restart', 'restart-fresh'].includes(p_action) && matches && run.finished) {
+      const nextAttempt = run.attempt + 1;
+      run = {attempt: nextAttempt, answerAttempt: p_action === 'restart-fresh' ? nextAttempt : run.answerAttempt,
+        started: now, next: run.next, finished: null};
       sessions.set(p_student, run);
     }
-    if (p_action === 'finish' && p_attempt === run.attempt) run.finished ??= now;
+    if (p_action === 'finish' && matches) run.finished ??= now;
     let state = run.finished ? 'complete' : 'active';
     if (p_action === 'hint') hintClaims++;
-    if (state === 'active' && p_action === 'hint' && p_attempt === run.attempt) {
+    if (state === 'active' && p_action === 'hint' && matches) {
       state = now < run.next ? 'wait' : 'claimed';
       if (state === 'claimed') run.next = now + 20_000;
     }
     const iso = value => new Date(value).toISOString();
-    return Response.json({state, serverNow: iso(now), attempt: run.attempt, startedAt: iso(run.started),
+    return Response.json({state, serverNow: iso(now), attempt: run.attempt, answerAttempt: run.answerAttempt, startedAt: iso(run.started),
       nextHintAt: iso(run.next), finishedAt: run.finished ? iso(run.finished) : null});
   }});
   const tokens = Array.from({length: 40}, (_, index) => (index + 1).toString(16).padStart(64, '0'));
@@ -256,5 +259,15 @@ test('40 active students have independent hints, two tabs share the same server 
   assert.equal((await (await request(tokens[0], 'finish', {attempt:1})).json()).state, 'active');
   assert.equal((await (await request(tokens[0], 'finish', {attempt:2})).json()).state, 'complete');
   assert.equal((await (await request(tokens[0], 'restart', {attempt:1})).json()).attempt, 2);
+  assert.equal((await request(tokens[0], 'restart-fresh', {attempt:2, answerAttempt:3})).status, 400);
+  const fresh = await (await request(tokens[0], 'restart-fresh', {attempt:2, answerAttempt:1})).json();
+  assert.equal(fresh.state, 'active');
+  assert.equal(fresh.attempt, 3);
+  assert.equal(fresh.answerAttempt, 3);
+  assert.equal((await (await request(tokens[0], 'finish', {attempt:3})).json()).state, 'active');
+  assert.equal((await (await request(tokens[0], 'finish', {attempt:3, answerAttempt:3})).json()).state, 'complete');
+  const carry = await (await request(tokens[0], 'restart', {attempt:3, answerAttempt:3})).json();
+  assert.equal(carry.attempt, 4);
+  assert.equal(carry.answerAttempt, 3);
   assert.equal(usage, 20);
 });

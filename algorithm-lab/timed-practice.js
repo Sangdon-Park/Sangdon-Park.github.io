@@ -1,11 +1,13 @@
 const timedMode = document.documentElement.classList.contains('timed-exam');
 const timedLanguages = ['python', 'c', 'java'];
 const timedFullscreenBrowserNote = '전체 화면을 지원하는 브라우저에서 이 페이지를 열어 주세요.';
+const timedSubmissionStorageNote = '이 브라우저에 제출 기록을 저장하지 못했습니다. 답안·결과를 내려받을 수 있습니다.';
 const timed = {
   account: null, run: null, time: 0, anchor: 0, hints: {},
   hintBank: null, hintRequest: null,
   nextAttempt: 0, pending: null, syncing: false, lastPhase: '', note: '', hintNote: '',
   enteringFullscreen: false, fullscreenNote: '', reviewing: false, questionKey: '',
+  submissions: [],
 };
 
 function timedProblems(bank) {
@@ -52,6 +54,32 @@ function timedCacheKey() {
   return 'dju-algorithm-lab-timed-v1:session:' + timed.account;
 }
 
+function timedDraftKey(answerAttempt = 1) {
+  const account = 'dju-algorithm-lab-timed-v1:account:' + timed.account;
+  return answerAttempt === 1 ? account : account + ':answers:' + answerAttempt;
+}
+
+function timedLoadDraft() {
+  const draftKey = timedDraftKey(timed.run?.answerAttempt);
+  if (KEY === draftKey) return false;
+  const previousLanguage = language;
+  const preferredLanguage = KEY.startsWith(timedDraftKey()) ? language : 'python';
+  let local;
+  try { local = JSON.parse(localStorage.getItem(draftKey)); } catch {}
+  KEY = draftKey;
+  const student = cloud.session.student;
+  saved = {answers: {}, passed: {}, ...local, student: student.student_no + ' ' + student.name};
+  language = $('language').value = timedLanguages.includes(saved.language) ? saved.language : preferredLanguage;
+  saved.language = language;
+  $('student').value = saved.student;
+  $('student').readOnly = true;
+  lastHintRun = null;
+  customDrafts.clear();
+  if (problems.length) show(Math.max(0, Math.min(problems.length - 1, saved.index || 0)));
+  if (worker && (busy || previousLanguage !== language)) boot();
+  return Boolean(local);
+}
+
 function timedHintSlotKey() {
   return timedCacheKey() + ':hint-slot';
 }
@@ -78,9 +106,11 @@ function timedSaveSession() {
 
 function timedReadRun(data) {
   const attempt = data?.attempt ?? 1;
-  if (!Number.isInteger(attempt) || attempt < 1 || !Number.isFinite(Date.parse(data?.startedAt))) return null;
+  const answerAttempt = data?.answerAttempt ?? 1;
+  if (!Number.isInteger(attempt) || attempt < 1 || !Number.isInteger(answerAttempt)
+      || answerAttempt < 1 || answerAttempt > attempt || !Number.isFinite(Date.parse(data?.startedAt))) return null;
   const {startedAt, finishedAt, nextHintAt} = data;
-  return {attempt, startedAt, finishedAt, nextHintAt};
+  return {attempt, answerAttempt, startedAt, finishedAt, nextHintAt};
 }
 
 function timedApplyRun(run) {
@@ -91,7 +121,16 @@ function timedApplyRun(run) {
     timed.hintRequest = null;
     timed.pending = null;
   }
+  if (current && run?.answerAttempt !== current.answerAttempt) {
+    timed.hints = {};
+    timed.hintNote = timed.questionKey = '';
+    $('timed-hint-question').value = '';
+  }
   timed.run = run;
+  timedLoadDraft();
+  if (run?.finishedAt && ((current?.attempt === run.attempt && !current.finishedAt) || Object.keys(saved.answers).length)) {
+    timedSaveSubmission(run);
+  }
   return true;
 }
 
@@ -127,8 +166,11 @@ function timedUseAccount(id, initialStatus) {
       }
       if (data?.hints && typeof data.hints === 'object') timed.hints = data.hints;
     } catch {}
+    timedRefreshSubmissions();
   }
   timed.note = '';
+  const hadDraft = timedLoadDraft();
+  if (hadDraft && timed.run?.finishedAt) timedSaveSubmission(timed.run);
   if (initialStatus) {
     try {
       timedAcceptRun(initialStatus);
@@ -142,11 +184,17 @@ function timedUseAccount(id, initialStatus) {
 
 async function timedRequest(action) {
   if (!timed.account || cloud.expired || timed.syncing || timed.pending === 'finish') return;
+  const restarting = action === 'restart' || action === 'restart-fresh';
   if (action === 'start' && timedPhase() !== 'ready') return;
-  if (action === 'restart' && timedPhase() !== 'complete') return;
+  if (restarting && timedPhase() !== 'complete') return;
   if (action === 'finish' && !timedCanWork()) return;
-  const enteringPractice = action === 'start' || action === 'restart';
+  if (restarting && Object.keys(saved.answers).length && !timedSaveSubmission(timed.run)) {
+    timedUpdate();
+    return;
+  }
+  const enteringPractice = action === 'start' || restarting;
   const attempt = timed.run?.attempt;
+  const answerAttempt = timed.run?.answerAttempt;
   timed.syncing = true;
   if (action !== 'status') timed.pending = action;
   timed.note = '';
@@ -155,7 +203,7 @@ async function timedRequest(action) {
   try {
     if (enteringPractice && !await timedEnterFullscreen()) return;
     const data = await labRequest('timed-practice-' + action, {
-      ...((action === 'restart' || action === 'finish') ? {attempt} : {}),
+      ...((restarting || action === 'finish') ? {attempt, answerAttempt} : {}),
       ...(action !== 'finish' && !timed.hintBank ? {includeHintBank: true} : {}),
     });
     timedAcceptRun(data);
@@ -301,7 +349,7 @@ async function timedEnterFullscreen() {
   timedUpdate();
   try {
     await document.documentElement.requestFullscreen();
-    if (timedPhase() !== 'active' && timed.pending !== 'start' && timed.pending !== 'restart') {
+    if (timedPhase() !== 'active' && !['start', 'restart', 'restart-fresh'].includes(timed.pending)) {
       timedExitFullscreen();
       return false;
     }
@@ -324,7 +372,7 @@ function timedUpdateFullscreen(active) {
   $('timed-focus-enter').disabled = !supported || timed.enteringFullscreen;
   const dialog = $('timed-focus-dialog');
   if (active && !timedInFullscreen()) {
-    for (const id of ['timed-end-confirm', 'judge-reminder']) {
+    for (const id of ['timed-end-confirm', 'judge-reminder', 'timed-submissions-dialog']) {
       if ($(id).open) $(id).close();
     }
     if (!dialog.open && !$('account-dialog').open) dialog.showModal();
@@ -363,7 +411,10 @@ function timedUpdate() {
   $('timed-end').hidden = !active;
   $('timed-end').disabled = busy || timed.syncing || !working;
   $('timed-receipt').hidden = phase !== 'complete';
-  $('timed-restart').disabled = timed.syncing || !fullscreenSupported;
+  $('timed-restart').disabled = $('timed-restart-fresh').disabled = timed.syncing || !fullscreenSupported;
+  const canViewSubmissions = (phase === 'complete' || working) && timed.submissions.length > 0;
+  $('timed-submissions').hidden = !canViewSubmissions;
+  if (!canViewSubmissions && $('timed-submissions-dialog').open) $('timed-submissions-dialog').close();
   const note = timed.note || ({
     connect: '반·학번·이름으로 실습 계정에 연결하세요.',
     ready: !fullscreenSupported ? timedFullscreenBrowserNote : timed.fullscreenNote
@@ -395,7 +446,7 @@ function timedUpdate() {
         job = null;
       }
       setResult('연습이 끝났습니다. 답안과 채점 결과를 내려받을 수 있습니다.');
-      timedText('timed-receipt-note', '연습을 마쳤습니다. 답안과 채점 결과를 확인하거나 저장한 답안으로 다시 연습할 수 있습니다.');
+      timedText('timed-receipt-note', '저장한 답안으로 이어서 풀거나 처음부터 새로 풀 수 있습니다.');
       window.scrollTo(0, 0);
       if (wasActive) $('timed-receipt-title').focus({preventScroll: true});
     }
@@ -477,7 +528,7 @@ async function timedRequestHint() {
   const question = $('timed-hint-question').value.trim();
   const evidence = timedEvidence(p, code);
   const previous = timed.hints[key]?.hintId;
-  const attempt = timed.run.attempt;
+  const {attempt, answerAttempt} = timed.run;
   const preview = question ? null : timedBasicHint(p.id, evidence.execution, previous);
   const request = {key, question, preview};
   timed.hintNote = '';
@@ -487,7 +538,8 @@ async function timedRequestHint() {
   timedUpdate();
   try {
     const data = await labRequest('timed-practice-hint', {
-      trigger: 'click', problem: p.id, language, attempt, ...evidence, previous, ...(question ? {code, question} : {}),
+      trigger: 'click', problem: p.id, language, attempt, answerAttempt, ...evidence, previous,
+      ...(question ? {code, question} : {}),
     }, cloud.session.token, {signal: AbortSignal.timeout(45_000)});
     if (timed.hintRequest !== request) return;
     timedAcceptRun(data);
@@ -527,7 +579,7 @@ function timedRecordResult(attempt, report) {
   timedRefreshProgress();
 }
 
-function timedDownload() {
+function timedBuildReport(run) {
   const answers = problems.map(p => ({
     problem: p.displayId, title: p.title, solved: timedSolved(p), score: timedPoints(timedRatio(p)),
     answers: Object.fromEntries(timedLanguages.flatMap(lang => {
@@ -539,16 +591,101 @@ function timedDownload() {
         score: timedPoints(tested.passed / tested.total)} : null}]];
     })),
   }));
-  const file = new Blob([JSON.stringify({
-    practice: '실전 코딩 연습', student: saved.student, run: timed.run,
+  return {
+    practice: '실전 코딩 연습', student: saved.student, run,
     solved: answers.filter(p => p.solved).length, total: 15, score: timedTotalScore(), answers,
-  }, null, 2)], {type: 'application/json'});
+  };
+}
+
+function timedSubmissionPrefix() {
+  return timedDraftKey() + ':submission:';
+}
+
+function timedRefreshSubmissions() {
+  const prefix = timedSubmissionPrefix();
+  const records = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key?.startsWith(prefix)) continue;
+      try {
+        const record = JSON.parse(localStorage.getItem(key));
+        if (Number.isFinite(Date.parse(record?.run?.finishedAt)) && key === prefix + record.run.attempt
+            && Array.isArray(record.answers)) records.push(record);
+      } catch {}
+    }
+  } catch {}
+  timed.submissions = records.sort((a, b) => b.run.attempt - a.run.attempt);
+}
+
+function timedSaveSubmission(run) {
+  const key = timedSubmissionPrefix() + run.attempt;
+  try {
+    if (!localStorage.getItem(key)) {
+      localStorage.setItem(key, JSON.stringify(timedBuildReport(run)));
+      timedRefreshSubmissions();
+    }
+    return true;
+  } catch {
+    timed.note = timedSubmissionStorageNote;
+    return false;
+  }
+}
+
+function timedDownloadReport(report, filename = '알고리즘_실전코딩연습.json') {
+  const file = new Blob([JSON.stringify(report, null, 2)], {type: 'application/json'});
   const url = URL.createObjectURL(file);
   const link = document.createElement('a');
   link.href = url;
-  link.download = '알고리즘_실전코딩연습.json';
+  link.download = filename;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function timedDownload() {
+  const submitted = timed.submissions.find(record => record.run.attempt === timed.run?.attempt);
+  timedDownloadReport(submitted || timedBuildReport(timed.run));
+}
+
+function timedSelectedSubmission() {
+  const attempt = Number($('timed-submission-select').value);
+  return timed.submissions.find(record => record.run.attempt === attempt);
+}
+
+function timedShowSubmission() {
+  const record = timedSelectedSubmission();
+  const answers = $('timed-submission-answers');
+  answers.replaceChildren();
+  if (!record) return;
+  timedText('timed-submission-summary', `총점 ${record.score}점 / 100점 · ${record.solved} / ${record.total} 해결`);
+  const languageNames = {python: 'Python', c: 'C', java: 'Java'};
+  for (const problem of record.answers) {
+    const written = Object.entries(problem.answers || {});
+    if (!written.length) continue;
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = `${problem.problem} ${problem.title} · ${problem.score}점 / 100점`;
+    details.append(summary);
+    for (const [lang, answer] of written) {
+      const label = document.createElement('p');
+      label.textContent = `${languageNames[lang]} · ${answer.result
+        ? timedGradeText(answer.result.passed, answer.result.total) : '채점 기록 없음'}`;
+      const code = document.createElement('pre');
+      code.textContent = answer.code;
+      details.append(label, code);
+    }
+    answers.append(details);
+  }
+  if (!answers.children.length) answers.textContent = '작성한 답안이 없습니다.';
+}
+
+function timedOpenSubmissions() {
+  if ($('timed-submissions').hidden) return;
+  const date = new Intl.DateTimeFormat('ko-KR', {dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Seoul'});
+  $('timed-submission-select').replaceChildren(...timed.submissions.map(record => new Option(
+    `${record.run.attempt}회차 · ${date.format(new Date(record.run.finishedAt))}`, record.run.attempt)));
+  timedShowSubmission();
+  $('timed-submissions-dialog').showModal();
 }
 
 function initTimedPractice() {
@@ -570,6 +707,7 @@ function initTimedPractice() {
   document.querySelector('.editor-toolbar').after(runtime);
   $('timed-start').onclick = () => timedRequest('start');
   $('timed-restart').onclick = () => timedRequest('restart');
+  $('timed-restart-fresh').onclick = () => timedRequest('restart-fresh');
   $('timed-end').onclick = timedConfirmSubmit;
   $('timed-return').onclick = () => $('timed-end-confirm').close();
   $('timed-confirm-end').onclick = () => {
@@ -577,6 +715,13 @@ function initTimedPractice() {
     void timedRequest('finish');
   };
   $('timed-download').onclick = timedDownload;
+  $('timed-submissions').onclick = timedOpenSubmissions;
+  $('timed-submissions-close').onclick = () => $('timed-submissions-dialog').close();
+  $('timed-submission-select').onchange = timedShowSubmission;
+  $('timed-submission-download').onclick = () => {
+    const report = timedSelectedSubmission();
+    if (report) timedDownloadReport(report, `알고리즘_실전코딩연습_${report.run.attempt}회차.json`);
+  };
   $('timed-review').onclick = timedToggleReview;
   $('timed-focus-enter').onclick = timedEnterFullscreen;
   $('timed-focus-dialog').addEventListener('cancel', event => event.preventDefault());
@@ -607,6 +752,10 @@ function initTimedPractice() {
   window.addEventListener('online', () => timedRequest('status'));
   window.addEventListener('storage', event => {
     if (event.key === timedHintSlotKey()) timedUpdate();
+    if (event.key?.startsWith(timedSubmissionPrefix())) {
+      timedRefreshSubmissions();
+      timedUpdate();
+    }
     if (event.key === timedCacheKey() && event.newValue) {
       try {
         timedApplyRun(timedReadRun(JSON.parse(event.newValue).run));

@@ -42,21 +42,10 @@ function cloudAccount(data){
   if(data.problemTotals)cloud.supported=new Set(Object.keys(data.problemTotals));
   cloud.expired=false;cloud.session={token:data.token,student:data.student};localStorage.setItem('dju-algolab-session',JSON.stringify(cloud.session));
   if(timedMode){
-    KEY='dju-algorithm-lab-timed-v1:account:'+data.student.id;
-    let local;
-    try{local=JSON.parse(localStorage.getItem(KEY));}catch{}
-    saved={answers:{},passed:{},...local,student:data.student.student_no+' '+data.student.name};
-    const selected=timedLanguages.includes(saved.language)?saved.language:'python';
-    const changed=language!==selected;
-    language=$('language').value=selected;
-    $('student').value=saved.student;
-    $('student').readOnly=true;
     $('cloud-login').hidden=true;
     $('cloud-logout').hidden=false;
     cloudStatus(data.student.section+'반 · '+data.student.name+' · 실전 연습');
     timedUseAccount(data.student.id,data.timedState);
-    show(Math.max(0,Math.min(problems.length-1,saved.index||0)));
-    if(changed&&worker)boot();
     requirePracticeAccount();
     controls();
     return;

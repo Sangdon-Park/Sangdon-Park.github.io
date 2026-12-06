@@ -315,26 +315,37 @@
 #timed-receipt-count { font-weight: 700; }
 #timed-receipt a { font-size: 13px; }
 
-.timed-mode :is(#account-dialog, #timed-end-confirm, #timed-focus-dialog) {
+.timed-mode :is(#account-dialog, #timed-end-confirm, #timed-focus-dialog, #timed-submissions-dialog) {
   width: min(520px, calc(100% - 28px));
   background: var(--exam-bg);
   color: var(--exam-ink);
   border: 1px solid var(--exam-line);
 }
-.timed-mode :is(#account-dialog, #timed-end-confirm, #timed-focus-dialog)::backdrop {
+.timed-mode :is(#account-dialog, #timed-end-confirm, #timed-focus-dialog, #timed-submissions-dialog)::backdrop {
   background: #191a1880;
   backdrop-filter: none;
 }
 .timed-mode #account-dialog::backdrop { background: transparent; }
 .timed-mode #account-dialog { box-shadow: none; }
 .timed-mode #timed-focus-dialog::backdrop { background: #191a18; }
-.timed-mode :is(#account-dialog, #timed-end-confirm, #timed-focus-dialog) h2 { color: var(--exam-ink); }
+.timed-mode :is(#account-dialog, #timed-end-confirm, #timed-focus-dialog, #timed-submissions-dialog) h2 { color: var(--exam-ink); }
 .timed-mode #account-dialog #account-message { color: var(--exam-error); }
-.timed-mode :is(#account-dialog, #timed-end-confirm, #timed-focus-dialog) :is(p, label) {
+.timed-mode :is(#account-dialog, #timed-end-confirm, #timed-focus-dialog, #timed-submissions-dialog) :is(p, label) {
   color: var(--exam-muted);
   line-height: 1.65;
 }
 .timed-mode #account-dialog .dialog-note { border-color: var(--exam-line); }
+#timed-submissions-dialog { width: min(700px, calc(100% - 28px)); max-height: 84vh; }
+#timed-submission-select { max-width: 100%; }
+#timed-submission-answers details { padding: 8px 0; border-top: 1px solid var(--exam-line); }
+#timed-submission-answers summary { cursor: pointer; }
+#timed-submission-answers pre {
+  max-height: 18rem;
+  overflow: auto;
+  padding: 10px;
+  background: var(--exam-panel);
+  color: var(--exam-ink);
+}
 
 @media (min-width: 1051px) and (min-height: 780px) {
   .timed-mode .coding { position: sticky; top: 104px; align-self: start; }

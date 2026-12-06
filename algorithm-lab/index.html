@@ -15,7 +15,7 @@
   <link rel="stylesheet" href="custom-inputs.css?v=20261011-ch4-scope">
   <link rel="stylesheet" href="chapter-seven.css?v=20261102-ch7-practice">
   <link rel="stylesheet" href="utilities.css?v=20260914-i18n1"><link rel="stylesheet" href="compact-layout.css?v=20260922-java"><link rel="stylesheet" href="chapter.css?v=20260920-front"><link rel="stylesheet" href="exercise-study.css?v=20260922-java"><link rel="stylesheet" href="practice-hints.css?v=20261012-progressive"><link rel="stylesheet" href="workspace-layout.css?v=20260922-java">
-  <link rel="stylesheet" href="timed-practice.css?v=20261206-no-time-limit">
+  <link rel="stylesheet" href="timed-practice.css?v=20261206-fresh-retry">
 </head>
 <body>
   <header><div class="brand"><span class="brand-mark" aria-hidden="true">&lt;/&gt;</span><div><span class="eyebrow">DAEJEON UNIVERSITY / COMPUTER ENGINEERING</span><h1>Algorithm Lab <span>알고리즘 코딩 실습</span></h1></div></div><div class="status"><span id="engine">Python 준비 중…</span><button id="retry" hidden>다시 연결</button><strong id="progress">0 / 12 해결</strong></div></header>
@@ -29,6 +29,7 @@
       </div>
       <div class="timed-run-actions">
         <button id="timed-start" class="primary" type="button" hidden>연습 시작</button>
+        <button id="timed-submissions" type="button" hidden>이전 제출 보기</button>
         <button id="timed-end" class="primary" type="button" hidden>최종 제출</button>
       </div>
     </div>
@@ -40,7 +41,8 @@
     <p id="timed-receipt-score"></p>
     <p id="timed-receipt-count"></p>
     <div class="timed-run-actions">
-      <button id="timed-restart" class="primary" type="button">다시 연습하기</button>
+      <button id="timed-restart" class="primary" type="button">이전 답안으로 다시 풀기</button>
+      <button id="timed-restart-fresh" type="button">처음부터 새로 풀기</button>
       <button id="timed-download" type="button">답안·결과 내려받기</button>
       <button id="timed-review" aria-expanded="false" aria-controls="timed-question-heading" type="button">문항별 답안 확인</button>
       <a href="./">일반 실습</a>
@@ -114,6 +116,17 @@
       <button id="timed-focus-enter" class="primary" type="button" autofocus>전체 화면으로 돌아가기</button>
     </div>
   </dialog>
+  <dialog id="timed-submissions-dialog" aria-labelledby="timed-submissions-title">
+    <div class="dialog-heading">
+      <h2 id="timed-submissions-title">이전 제출 보기</h2>
+      <button id="timed-submissions-close" type="button">닫기</button>
+    </div>
+    <label for="timed-submission-select">제출 회차</label>
+    <select id="timed-submission-select"></select>
+    <p id="timed-submission-summary"></p>
+    <div id="timed-submission-answers"></div>
+    <div class="dialog-actions"><button id="timed-submission-download" type="button">답안·결과 내려받기</button></div>
+  </dialog>
   <dialog id="import-dialog"><h2>기존 답안 가져오기</h2><p id="import-description"></p><div class="dialog-actions"><button id="import-cancel">취소</button><button id="import-confirm" class="primary">본인 답안 확인 · 가져오기</button></div></dialog>
   <dialog id="history-dialog"><div class="dialog-heading"><h2>내 제출 이력</h2><button id="history-close">닫기</button></div><p>최근 100건 · 시각은 서버에 접수된 시각입니다.</p><div id="history-list"></div></dialog>
   <dialog id="judge-reminder" aria-labelledby="judge-reminder-title"><h2 id="judge-reminder-title">채점하기를 누르셨나요?</h2><p>현재 코드는 아직 채점하지 않았습니다. 예시 실행만으로는 문제 해결로 기록되지 않습니다.</p><div class="dialog-actions"><button id="reminder-stay" autofocus>계속 작성하기</button><button id="reminder-continue">채점 없이 이동</button><button id="reminder-judge" class="primary">지금 채점하기</button></div></dialog>
@@ -130,8 +143,8 @@
   <script src="vendor/codemirror/closebrackets.js"></script>
   <script src="vendor/codemirror/comment.js"></script>
   <script src="editor.js?v=20260922-java"></script>
-  <script src="timed-practice.js?v=20261206-no-time-limit"></script>
-  <script src="cloud.js?v=20261206-timed-entry"></script>
+  <script src="timed-practice.js?v=20261206-fresh-retry"></script>
+  <script src="cloud.js?v=20261206-fresh-retry"></script>
   <script src="compact-layout.js?v=20260922-java"></script>
   <script src="workspace-layout.js?v=20260922-java"></script>
   <script src="exercise-study.js?v=20261011-ch4-scope"></script>

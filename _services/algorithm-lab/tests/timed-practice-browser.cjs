@@ -41,13 +41,14 @@ async function run() {
   const browserErrors = [];
   const actions = [];
   let now = Date.parse('2026-12-07T10:00:00+09:00');
-  let started, finished, next, attempt;
+  let started, finished, next, attempt, answerAttempt;
+  let rejectFirstFreshStart = true;
   let releaseBasic, releaseQuestion;
   const basicResponse = new Promise(resolve => { releaseBasic = resolve; });
   const questionResponse = new Promise(resolve => { releaseQuestion = resolve; });
   const iso = time => time == null ? null : new Date(time).toISOString();
   const makeState = (state = !started ? 'ready' : finished ? 'complete' : 'active') => ({
-    state, serverNow: iso(now), attempt, startedAt: iso(started), finishedAt: iso(finished), nextHintAt: iso(next),
+    state, serverNow: iso(now), attempt, answerAttempt, startedAt: iso(started), finishedAt: iso(finished), nextHintAt: iso(next),
   });
   page.on('pageerror', error => browserErrors.push(error.message));
   try {
@@ -64,22 +65,30 @@ async function run() {
       }
       if (body.action === 'timed-practice-start' && !started) {
         started = now;
-        attempt = 1;
+        attempt = answerAttempt = 1;
         next = now;
       }
-      if (body.action === 'timed-practice-restart') {
+      if (['timed-practice-restart', 'timed-practice-restart-fresh'].includes(body.action)) {
         assert.equal(body.attempt, attempt);
+        assert.equal(body.answerAttempt, answerAttempt);
         assert.ok(finished);
+        if (body.action.endsWith('-fresh') && rejectFirstFreshStart) {
+          rejectFirstFreshStart = false;
+          return route.fulfill({status:503,json:{error:'Temporary service error'}});
+        }
         started = now;
         finished = undefined;
         attempt++;
+        if (body.action.endsWith('-fresh')) answerAttempt = attempt;
       }
       if (body.action === 'timed-practice-finish') {
         assert.equal(body.attempt, attempt);
+        assert.equal(body.answerAttempt, answerAttempt);
         finished = now;
       }
       if (body.action === 'timed-practice-hint') {
         assert.equal(body.attempt, attempt);
+        assert.equal(body.answerAttempt, answerAttempt);
         assert.equal(body.trigger, 'click');
         assert.equal(body.problem, 'F06-01-v3');
         assert.equal(body.language, 'python');
@@ -345,7 +354,7 @@ async function run() {
     assert.equal(actions.filter(action => action === 'timed-practice-finish').length, 1);
     assert.equal((await colors(page.locator('#timed-receipt')))[0], examGreen);
     assert.equal(await page.locator('#timed-receipt-title').innerText(), '수고 많으셨습니다.');
-    assert.match(await page.locator('#timed-receipt-note').innerText(), /연습을 마쳤습니다/);
+    assert.match(await page.locator('#timed-receipt-note').innerText(), /처음부터 새로 풀/);
     assert.equal(await page.locator('#timed-clock').count(), 0);
     assert.equal(await page.locator('#judge').isDisabled(), true);
     assert.equal(await hintButton.isDisabled(), true);
@@ -372,7 +381,14 @@ async function run() {
     await page.locator('#timed-review').click();
     assert.equal(await page.locator('main').isVisible(), false);
 
+    await page.evaluate(() => {
+      localStorage.removeItem(timedSubmissionPrefix() + '1');
+      const old = JSON.parse(localStorage.getItem(timedCacheKey()));
+      delete old.run.answerAttempt;
+      localStorage.setItem(timedCacheKey(), JSON.stringify(old));
+    });
     await page.reload();
+    await page.locator('#timed-submissions').waitFor();
     await page.locator('#timed-restart:enabled').click();
     await fullscreen();
     await page.waitForFunction(() => timed.run.attempt === 2 && timedCanWork());
@@ -384,15 +400,53 @@ async function run() {
     assert.equal(await page.evaluate(() => timedCanWork()), true);
     await page.evaluate(code => editor.setValue(code), partialAnswer);
     assert.equal(await page.evaluate(() => getCode()), partialAnswer);
+    await page.locator('#judge:enabled').click();
+    await page.waitForFunction(() => document.getElementById('timed-score').textContent.includes('1.7점'));
     await page.locator('#timed-end:enabled').click();
     await page.locator('#timed-confirm-end').click();
     await page.locator('#timed-receipt').waitFor();
     await page.waitForFunction(() => !document.fullscreenElement);
     assert.equal(actions.filter(action => action === 'timed-practice-finish').length, 2);
-    assert.match(await page.locator('#timed-receipt-note').innerText(), /연습을 마쳤습니다/);
+
+    await page.locator('#timed-restart-fresh:enabled').click();
+    await page.waitForFunction(() => !timed.syncing && !document.fullscreenElement && timed.note.includes('서버 연결'));
+    assert.equal(await page.evaluate(() => timed.run.attempt), 2);
+    assert.equal(await page.evaluate(() => getCode()), partialAnswer);
+    await page.locator('#timed-restart-fresh:enabled').click();
+    await fullscreen();
+    await page.waitForFunction(() => timed.run.attempt === 3 && timedCanWork());
+    assert.equal(await page.evaluate(() => timed.run.answerAttempt), 3);
+    assert.equal(await page.evaluate(() => index), 0);
+    assert.equal(await page.evaluate(() => getCode() === starter(problems[0])), true);
+    assert.deepEqual(await page.evaluate(() => saved.answers), {});
+    assert.equal(await page.locator('#timed-score').innerText(), '총점 0점 / 100점');
+    assert.equal(await page.locator('#timed-answered').innerText(), '0 / 15 작성');
+    await page.reload();
+    await focusDialog.waitFor();
+    await returnToFullscreen();
+    assert.equal(await page.evaluate(() => getCode() === starter(problems[0])), true);
+    await page.locator('#timed-submissions').click();
+    await page.locator('#timed-submissions-dialog[open]').waitFor();
+    assert.equal(await page.locator('#timed-submission-select option').count(), 2);
+    assert.match(await page.locator('#timed-submission-summary').innerText(), /총점 1\.7점/);
+    await page.locator('#timed-submission-select').selectOption('1');
+    assert.match(await page.locator('#timed-submission-summary').innerText(), /총점 6\.7점/);
+    await page.locator('#timed-submission-answers summary').first().click();
+    assert.equal(await page.locator('#timed-submission-answers pre').first().innerText(), answer);
+    const archivedDownload = page.waitForEvent('download');
+    await page.locator('#timed-submission-download').click();
+    const archived = JSON.parse(await fs.readFile(await (await archivedDownload).path(), 'utf8'));
+    assert.deepEqual(archived, report);
+    await page.locator('#timed-submissions-close').click();
+    await page.locator('#timed-end:enabled').click();
+    await page.locator('#timed-confirm-end').click();
+    await page.locator('#timed-receipt').waitFor();
+    await page.waitForFunction(() => !document.fullscreenElement);
+    assert.equal(actions.filter(action => action === 'timed-practice-finish').length, 3);
     await page.locator('#cloud-logout').click();
     await page.locator('#account-dialog[open]').waitFor();
     assert.ok(actions.includes('logout'));
+    assert.equal(await page.locator('#timed-submissions').isVisible(), false);
     assert.equal(await page.evaluate(() => localStorage.getItem('dju-algolab-session')), null);
     assert.equal(await page.evaluate(key => localStorage.getItem(key), normalKey), 'normal-draft-sentinel');
     assert.ok(!actions.some(action => ['submit', 'draft', 'ai-hint'].includes(action)));
@@ -403,7 +457,7 @@ async function run() {
     assert.equal(await page.locator('#timed-panel').isVisible(), false);
     assert.equal((await colors(page.locator('html')))[0], 'rgb(13, 18, 28)');
     assert.deepEqual(browserErrors, []);
-    console.log('Browser fullscreen, legacy draft recovery, study beyond three hours, submission, repeat practice, hints and scoring passed.');
+    console.log('Browser fullscreen, carry and fresh restarts, legacy submissions, immutable scores and exports passed.');
   } finally {
     await browser.close();
     await new Promise(resolve => server.close(resolve));

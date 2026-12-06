@@ -3,9 +3,10 @@
 ## Fullscreen coding practice
 
 The student entry is `/algorithm-lab/?mode=timed`. A session stays open until final
-submission. **다시 연습하기** opens another session with the saved answers. Practice
-includes problems 1–3 in Chapters 6–10, including the archived 6-1 and 7-1 definitions. Code and test
-results are saved locally per account and can be exported. Each practice problem
+submission. Students can restart with the existing answers or open a fresh workspace.
+Previous submissions can be reviewed and downloaded in the same browser. Practice
+includes problems 1–3 in Chapters 6–10, including the archived 6-1 and 7-1 definitions.
+Code and test results are saved locally per account. Each practice problem
 publishes the same cases used for sample runs and grading. Each case counts
 equally within its problem, and each problem counts equally toward the
 100-point total. The browser runs Python, C, or Java locally. The server
@@ -19,8 +20,9 @@ and a short execution signal. A blank question shows a prepared hint immediately
 Both paths share a 20-second interval between accepted requests across tabs.
 
 Apply `supabase/migrations/20261206090000_timed_practice.sql`,
-`supabase/migrations/20261206133800_timed_manual_hints.sql`, and
-`supabase/migrations/20261206160000_practice_remove_time_limit.sql`, deploy the
+`supabase/migrations/20261206133800_timed_manual_hints.sql`,
+`supabase/migrations/20261206160000_practice_remove_time_limit.sql`, and
+`supabase/migrations/20261206170000_practice_fresh_restart.sql`, deploy the
 `algorithm-lab` Edge Function, and publish the static files. Verify with
 `node --test _services/algorithm-lab/tests/timed-practice.mjs` and
 `node _services/algorithm-lab/tests/timed-practice-browser.cjs`. The browser test

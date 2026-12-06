@@ -4,7 +4,8 @@ export const TIMED_EDITION = '2026-final-coding-practice';
 export {timedProblemIds};
 const defaultModel = 'gpt-6-luna';
 const dailyBudget = 24_000;
-const actions = new Set(['status', 'start', 'restart', 'hint', 'finish']);
+const restartActions = new Set(['restart', 'restart-fresh']);
+const actions = new Set(['status', 'start', ...restartActions, 'hint', 'finish']);
 const languages = new Set(['python', 'c', 'java']);
 const problemIds = new Set(timedProblemIds);
 const syntaxKeys = ['problem', ...Object.keys(syntaxExamples)];
@@ -94,16 +95,23 @@ export async function chooseTimedHint({input, env, fetcher = fetch, enabled = tr
 export async function timedPractice({action, body, auth, db, limit, fail, env, fetcher}) {
   if (!actions.has(action)) fail(400, '지원하지 않는 연습 요청입니다.');
   const attempt = body?.attempt;
-  if ((attempt !== undefined || action === 'restart')
+  const answerAttempt = body?.answerAttempt;
+  const restarting = restartActions.has(action);
+  if ((attempt !== undefined || restarting)
       && (!Number.isInteger(attempt) || attempt < 1 || attempt > 2_147_483_647)) {
+    fail(400, '연습 상태를 새로고침한 뒤 다시 시도해 주세요.');
+  }
+  if (answerAttempt !== undefined && (!Number.isInteger(answerAttempt) || answerAttempt < 1
+      || !Number.isInteger(attempt) || answerAttempt > attempt)) {
     fail(400, '연습 상태를 새로고침한 뒤 다시 시도해 주세요.');
   }
   const input = action === 'hint' ? checkInput(body, fail) : null;
   const run = await db('rpc/dju_algolab_timed_practice', 'POST', {
     p_student: auth.student_id, p_edition: TIMED_EDITION, p_action: action,
     ...(attempt !== undefined ? {p_attempt: attempt} : {}),
+    ...(answerAttempt !== undefined ? {p_answer_attempt: answerAttempt} : {}),
   });
-  if ((action === 'status' || action === 'start' || action === 'restart') && body?.includeHintBank === true
+  if ((action === 'status' || action === 'start' || restarting) && body?.includeHintBank === true
       && run.state !== 'complete') return {...run, hintBank: timedHintBank};
   if (run.state !== 'claimed') return run;
   let enabled = Boolean(input.question && timedHintKey(env));
