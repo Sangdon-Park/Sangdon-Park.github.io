@@ -1,4 +1,4 @@
-import {hintChoices, syntaxExamples, timedHintBank, timedProblemIds} from './timed-hints.mjs';
+import {hintChoices, syntaxExamples, timedHintBank, timedProblemIds, timedStarterDetailId} from './timed-hints.mjs';
 
 export const TIMED_EDITION = '2026-final-coding-practice';
 export {timedProblemIds};
@@ -23,7 +23,7 @@ function checkInput(body, fail) {
   }
   const execution = ['starter', 'none', 'error', 'partial'].includes(body.execution) ? body.execution : 'none';
   const line = Number.isInteger(body.line) && body.line > 0 && body.line <= 2_000 ? body.line : null;
-  const previous = Number.isInteger(body.previous) && body.previous >= 0 && body.previous <= 3
+  const previous = Number.isInteger(body.previous) && body.previous >= 0 && body.previous <= timedStarterDetailId
     ? String(body.previous) : null;
   if (body.question !== undefined && (typeof body.question !== 'string' || body.question.length > 200)) {
     fail(400, '질문은 200자까지 적을 수 있습니다.');
@@ -32,17 +32,22 @@ function checkInput(body, fail) {
   if (question && (typeof body.code !== 'string' || body.code.length > 20_000)) {
     fail(400, '작성한 코드를 확인하세요.');
   }
-  return {problem: body.problem, language: body.language, code: question ? body.code : '', execution, line, previous, question};
+  return {problem: body.problem, language: body.language, code: question ? body.code : '', execution, line, previous, question,
+    starterDetail: body.starterDetail === true};
 }
 
 export async function chooseTimedHint({input, env, fetcher = fetch, enabled = true}) {
+  const {problem, code, language, execution, line, question} = input;
+  if (!question && execution === 'starter' && input.starterDetail) {
+    return {...timedHintBank.starterDetails[problem][language], hintId: timedStarterDetailId, source: 'basic'};
+  }
   const {task, options} = hintChoices(input);
   const ids = Object.keys(options);
-  const previousIndex = input.execution === 'starter' ? -1 : ids.indexOf(input.previous);
-  const fallback = input.execution === 'error' ? ids.at(-1) : ids[(previousIndex + 1) % ids.length];
+  const previous = input.previous === String(timedStarterDetailId) ? '0' : input.previous;
+  const previousIndex = execution === 'starter' ? -1 : ids.indexOf(previous);
+  const fallback = execution === 'error' ? ids.at(-1) : ids[(previousIndex + 1) % ids.length];
   const answer = (id, source) => ({...options[id], hintId: Number(id), source});
   const basic = answer(fallback, 'basic');
-  const {code, language, execution, line, previous, question} = input;
   if (!question || !enabled) return basic;
   const secret = timedHintKey(env);
   const model = env('ALGOLAB_TIMED_OPENAI_MODEL') || defaultModel;

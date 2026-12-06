@@ -145,9 +145,64 @@ const topics = {
 const errorHints = tip('오류로 표시된 줄과 바로 앞 줄부터 보세요. 조건문이라면 괄호와 블록 시작 위치를 확인해 보세요.',
   'if condition:', 'if (condition) { ... }');
 
+const starterDetails = {
+  'F06-01-v3': 'total = 0은 아직 아무 수도 더하지 않았다는 뜻입니다. 앞으로 반복문에서 더한 값은 이 변수에 쌓입니다.',
+  'F06-01-v2': 'n이 1일 때만 아래 return 1을 실행합니다. return 1을 if 안에 두면 다른 높이는 그 아래에서 계속 처리할 수 있습니다.',
+  'F06-02-v2': 'a[0]으로 첫 숫자를 읽어 current에 넣으세요. 예를 들어 첫 숫자가 -3이면 current도 -3에서 시작합니다.',
+  'F07-01': '카드 한 장마다 배열에 칸 하나를 씁니다. 카드 1을 적는 첫 칸을 포함해, 모든 칸을 아직 안 쓴 상태로 준비하세요.',
+  'F07-02': 'i는 다음으로 볼 배열의 자리 번호입니다. 첫 자리 번호인 0을 넣고, 아직 안 골랐으니 합 total에도 0을 넣으세요.',
+  'F07-03': 'colors[0]은 0번 점의 색 번호를 적는 칸입니다. 점마다 한 칸을 만들고, 처음 색 번호는 모두 0으로 둡니다.',
+  'F08-01': 'total에 0을 넣고 시작하세요. [0, 1, 2]라면 첫 이동 비용 dist[0][1]부터 나중에 이 변수에 더합니다.',
+  'F08-02': 'next_row가 1이고 사람이 3명이면 row는 1, 2 순서로 움직입니다. 각 사람의 비용을 고르는 코드는 반복문 안에 채우게 됩니다.',
+  'F08-03': 'used[0]은 0번 작업을 벌써 맡겼는지 적는 칸입니다. 첫 상태에는 맡긴 작업이 없으니 모든 값을 0으로 채웁니다.',
+  'F10-01-v2': 'left에는 첫 번째 기계에 맡긴 시간을, right에는 두 번째 기계에 맡긴 시간을 쌓습니다. 둘 다 0에서 시작하세요.',
+  'F10-02-v2': 'total은 지금까지 담은 여러 물건의 무게 합, single은 물건 하나만 담았을 때의 후보 무게입니다. 두 값을 따로 0으로 시작합니다.',
+  'F10-03': 'chosen[0]은 0번 점을 골랐는지 기억하는 칸입니다. 시작할 때는 어떤 점도 안 골랐으니 모든 칸을 미선택으로 채웁니다.',
+  'F11-01': '가로 좌표끼리 뺀 값 x2 - x1의 절댓값을 dx에 담습니다. 예를 들어 3에서 0으로 움직이면 차이는 -3이고 dx는 3입니다.',
+  'F11-02': '첫 줄에서 모든 도시를 미방문으로 준비합니다. 그 아래 줄에서 출발한 0번 도시의 칸만 방문으로 바꾸세요.',
+  'F11-03': 'if 바로 아래의 return 1을 예시처럼 한 단계 더 안쪽에 쓰세요. <=를 쓰면 두 비용이 같은 경우도 조건에 들어갑니다.',
+};
+
+const starterPlacement = {
+  python: '함수 안의 안내 주석 바로 아래에 적으세요. 첫 줄은 공백 4칸을 들여씁니다.',
+  c: '함수의 중괄호 안에서 안내 주석 바로 아래에 적으세요.',
+  java: '메서드의 중괄호 안에서 안내 주석 바로 아래에 적으세요.',
+};
+
+function conditionalReturnOne(condition) {
+  const code = 'if (' + condition + ') {\n    return 1;\n}';
+  return {c: code, java: code};
+}
+
+const expandedStarterCode = {
+  'F06-01-v2': conditionalReturnOne('n == 1'),
+  'F07-02': {python: 'i = 0\ntotal = 0'},
+  'F08-02': {
+    python: 'for row in range(next_row, len(cost)):\n    pass  # 사람 한 명의 비용을 구할 자리',
+    c: 'for (int row = next_row; row < n; ++row) {\n    // 사람 한 명의 비용을 구할 자리\n}',
+    java: 'for (int row = next_row; row < cost.length; ++row) {\n    // 사람 한 명의 비용을 구할 자리\n}',
+  },
+  'F10-01-v2': {python: 'left = 0\nright = 0'},
+  'F10-02-v2': {python: 'total = 0\nsingle = 0'},
+  'F11-03': conditionalReturnOne('candidate <= current'),
+};
+
+function starterExamples(id, syntax) {
+  const expanded = expandedStarterCode[id];
+  return Object.fromEntries(Object.entries(syntax).map(([language, initial]) => {
+    const example = expanded?.[language] ?? initial;
+    return [language, {
+      hint: starterPlacement[language] + ' ' + starterDetails[id],
+      syntax: example.split('\n').map(line => '    ' + line).join('\n'),
+    }];
+  }));
+}
+
 export const timedProblemIds = Object.freeze(Object.keys(topics));
+export const timedStarterDetailId = 4;
 export const timedHintBank = {
   problems: Object.fromEntries(Object.entries(topics).map(([id, [, ...hints]]) => [id, hints])),
+  starterDetails: Object.fromEntries(Object.entries(topics).map(([id, [, first]]) => [id, starterExamples(id, first.syntax)])),
   error: errorHints,
 };
 

@@ -3,6 +3,7 @@ import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import {createHandler} from '../supabase/functions/algorithm-lab/core.mjs';
 import {chooseTimedHint, timedProblemIds, TIMED_EDITION} from '../supabase/functions/algorithm-lab/timed-practice.mjs';
+import {timedStarterDetailId} from '../supabase/functions/algorithm-lab/timed-hints.mjs';
 
 const bank = JSON.parse(readFileSync(new URL('../../../algorithm-lab/final-problems.json', import.meta.url)));
 const input = {problem: 'F06-01-v3', language: 'python', code: 'def sum_to_n(n):\n    return 0',
@@ -23,7 +24,8 @@ test('exactly chapters 6–10, problems 1–3; no retired grading editions or ch
 
 test('a typed question uses Luna Fast without reference answers or identifying fields', async () => {
   let calls = 0;
-  const hint = await chooseTimedHint({input: {...typed, student: 'sensitive'}, env, fetcher: async (url, options) => {
+  const hint = await chooseTimedHint({input: {...typed, execution: 'starter', starterDetail: true, student: 'sensitive'},
+    env, fetcher: async (url, options) => {
     assert.equal(url, 'https://api.openai.com/v1/responses');
     assert.equal(options.headers.Authorization, 'Bearer openai-fixture');
     const payload = JSON.parse(options.body);
@@ -48,7 +50,7 @@ test('a typed question uses Luna Fast without reference answers or identifying f
   assert.equal(hint.syntax, 'for i in range(1, n + 1):');
 });
 
-test('each topic cycles through three bounded basic hints per language without calling OpenAI', async () => {
+test('each topic offers starter instructions and cycles through code hints without calling OpenAI', async () => {
   const noProvider = async () => assert.fail('A basic hint must not use OpenAI.');
   for (const problem of timedProblemIds) {
     for (const language of ['python','c','java']) {
@@ -62,6 +64,19 @@ test('each topic cycles through three bounded basic hints per language without c
       const first = await chooseTimedHint({input: {...input, problem, language, execution: 'starter', previous: '1'},
         env, fetcher: noProvider});
       assert.equal(first.hintId, 0, problem + ' / ' + language);
+      const detail = await chooseTimedHint({
+        input: {...input, problem, language, execution: 'starter', previous: '0', starterDetail: true},
+        env, fetcher: noProvider,
+      });
+      assert.equal(detail.hintId, timedStarterDetailId);
+      assert.equal(detail.source, 'basic');
+      assert.match(detail.hint, /안내 주석 바로 아래/);
+      assert.ok(detail.hint.length <= 160 && detail.syntax.length <= 120, problem + ' / ' + language);
+      assert.match(detail.syntax, /^ {4}\S/);
+      const afterDetail = await chooseTimedHint({
+        input: {...input, problem, language, previous: String(timedStarterDetailId)}, env, fetcher: noProvider,
+      });
+      assert.equal(afterDetail.hintId, 1);
     }
   }
   const error = await chooseTimedHint({input: {...input, execution: 'error'}, env, fetcher: noProvider});
@@ -240,6 +255,14 @@ test('40 active students have independent hints, two tabs share the same server 
   assert.equal(responses.filter(result => result.source === 'openai' && result.answeredQuestion).length, 20);
   assert.equal(responses.filter(result => result.state === 'wait').length, 1);
   assert.equal((await (await request(tokens[0], 'hint', {...typed, trigger: 'click'})).json()).state, 'wait');
+  const nextStarterHint = {...basic, previous: 0, starterDetail: true};
+  assert.equal((await (await request(tokens[0], 'hint', nextStarterHint)).json()).state, 'wait');
+  now += 20_000;
+  const guide = await (await request(tokens[0], 'hint', nextStarterHint)).json();
+  assert.equal(guide.state, 'claimed');
+  assert.equal(guide.source, 'basic');
+  assert.equal(guide.hintId, timedStarterDetailId);
+  assert.equal(guide.syntax, '    if candidate <= current:\n        return 1');
   assert.equal(usage, 20);
   assert.equal(providerBudget, 20);
   const bad = await request(tokens[0], 'hint', {...clicked, problem: 'F07-04'});

@@ -1,5 +1,6 @@
 const timedMode = document.documentElement.classList.contains('timed-exam');
 const timedLanguages = ['python', 'c', 'java'];
+const timedStarterDetailId = 4;
 const timedFullscreenBrowserNote = '전체 화면을 지원하는 브라우저에서 이 페이지를 열어 주세요.';
 const timedSubmissionStorageNote = '이 브라우저에 제출 기록을 저장하지 못했습니다. 답안·결과를 내려받을 수 있습니다.';
 const timed = {
@@ -468,12 +469,16 @@ function timedUpdate() {
   $('timed-hint-request').disabled = !working || !p || solved || !!timed.pending
     || timed.syncing || !navigator.onLine || timeLeft > 0;
   timedText('timed-hint-request', question.value.trim() ? 'AI에 질문하기' : '한 줄 힌트 받기');
-  timedText('timed-hint-caption', solved ? '채점 통과' : hint?.source === 'basic' ? '기본 한 줄 힌트'
-    : hint?.answeredQuestion ? 'AI 질문 답변' : '한 줄 힌트');
+  const starterDetail = hint?.hintId === timedStarterDetailId;
+  const hintCaption = starterDetail ? '첫 줄 작성 예시' : hint?.source === 'basic' ? '기본 한 줄 힌트'
+    : hint?.answeredQuestion ? 'AI 질문 답변' : '한 줄 힌트';
+  timedText('timed-hint-caption', solved ? '채점 통과' : hintCaption);
+  const restoreStarter = starterDetail && !getCode().trim()
+    ? '편집기를 지웠다면 ‘초기화’를 눌러 기본 틀을 불러오세요. ' : '';
   const hintText = phase === 'complete' ? '연습이 끝났습니다.'
     : !active ? '연습을 시작하면 한 줄 힌트를 요청할 수 있습니다.'
     : solved ? '현재 코드가 전체 검사를 통과했습니다.'
-    : hint?.hint || '막힐 때 한 줄 힌트를 받거나 질문을 적어 AI에 물어보세요.';
+    : hint?.hint ? restoreStarter + hint.hint : '막힐 때 한 줄 힌트를 받거나 질문을 적어 AI에 물어보세요.';
   timedText('timed-hint', hintText);
   $('timed-hint-example').hidden = !active || solved || !hint?.syntax;
   timedText('timed-hint-syntax', hint?.syntax || '');
@@ -509,11 +514,16 @@ function timedEvidence(p, code) {
   }
 }
 
-function timedBasicHint(problem, execution, previous) {
+function timedBasicHint(problem, execution, previous, starterDetail) {
+  if (starterDetail) {
+    const detail = timed.hintBank?.starterDetails?.[problem]?.[language];
+    return detail ? {...detail, hintId: timedStarterDetailId, source: 'basic'} : null;
+  }
   const hints = timed.hintBank?.problems[problem];
   if (!hints?.length) return null;
-  const next = execution !== 'starter' && Number.isInteger(previous) && previous >= 0 && previous < hints.length
-    ? (previous + 1) % hints.length : 0;
+  const last = previous === timedStarterDetailId ? 0 : previous;
+  const next = execution !== 'starter' && Number.isInteger(last) && last >= 0 && last < hints.length
+    ? (last + 1) % hints.length : 0;
   const hintId = execution === 'error' ? hints.length : next;
   const tip = hintId === hints.length ? timed.hintBank.error : hints[hintId];
   return {hint: tip.hint, syntax: tip.syntax[language], hintId, source: 'basic'};
@@ -527,9 +537,12 @@ async function timedRequestHint() {
   const key = timedAnswerKey(p.id, language);
   const question = $('timed-hint-question').value.trim();
   const evidence = timedEvidence(p, code);
-  const previous = timed.hints[key]?.hintId;
+  const priorHint = timed.hints[key];
+  const previous = priorHint?.hintId;
+  const starterSeen = priorHint?.starterSeen ?? (priorHint?.source === 'basic' && previous === 0);
+  const starterDetail = !question && evidence.execution === 'starter' && starterSeen;
   const {attempt, answerAttempt} = timed.run;
-  const preview = question ? null : timedBasicHint(p.id, evidence.execution, previous);
+  const preview = question ? null : timedBasicHint(p.id, evidence.execution, previous, starterDetail);
   const request = {key, question, preview};
   timed.hintNote = '';
   timed.hintRequest = request;
@@ -539,6 +552,7 @@ async function timedRequestHint() {
   try {
     const data = await labRequest('timed-practice-hint', {
       trigger: 'click', problem: p.id, language, attempt, answerAttempt, ...evidence, previous,
+      ...(starterDetail ? {starterDetail: true} : {}),
       ...(question ? {code, question} : {}),
     }, cloud.session.token, {signal: AbortSignal.timeout(45_000)});
     if (timed.hintRequest !== request) return;
@@ -550,6 +564,7 @@ async function timedRequestHint() {
       && ['openai', 'basic'].includes(data.source) && Number.isInteger(data.hintId)) {
       const syntax = typeof data.syntax === 'string' && data.syntax.length <= 120 ? data.syntax : '';
       timed.hints[key] = {hint: data.hint, syntax, hintId: data.hintId, source: data.source,
+        starterSeen: question ? starterSeen : evidence.execution === 'starter',
         answeredQuestion: Boolean(question) && data.answeredQuestion === true};
       timedSaveSession();
     }
