@@ -2,7 +2,9 @@ const LAB_API='https://tltrbkttwzvwghaplurl.supabase.co/functions/v1/algorithm-l
 const cloud={session:null,queue:[],flushing:false,draftTimer:null,supported:new Set(Array.from({length:36},(_,i)=>'P'+String(i+1).padStart(2,'0'))),catalogChecked:0,languages:new Set(['python','c'])};
 const cloudStatus=(text,error=false)=>{document.getElementById('cloud-status').textContent=text;document.getElementById('cloud-status').classList.toggle('cloud-error',error);};
 async function labRequest(action,body={},token=cloud.session?.token,options={}){
-  const response=await fetch(LAB_API,{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify({action,...body}),signal:options.signal||AbortSignal.timeout(20000)});
+  const timedEntry=action==='enter'&&body.mode==='timed';
+  const contentType=timedEntry?'text/plain;charset=UTF-8':'application/json';
+  const response=await fetch(LAB_API,{method:'POST',headers:{'Content-Type':contentType,...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify({action,...body}),signal:options.signal||AbortSignal.timeout(timedEntry?45000:20000)});
   const data=await response.json();if(!response.ok){if(response.status===401&&cloud.session){cloud.expired=true;requirePracticeAccount();}const error=new Error(T(data.error)||T('서버 요청 실패'));error.status=response.status;error.retryAfter=data.retryAfter;throw error;}return data;
 }
 function queueKey(){return 'dju-algolab-outbox:'+cloud.session.student.id;}
@@ -52,7 +54,7 @@ function cloudAccount(data){
     $('cloud-login').hidden=true;
     $('cloud-logout').hidden=false;
     cloudStatus(data.student.section+'반 · '+data.student.name+' · 실전 연습');
-    timedUseAccount(data.student.id);
+    timedUseAccount(data.student.id,data.timedState);
     show(Math.max(0,Math.min(problems.length-1,saved.index||0)));
     if(changed&&worker)boot();
     requirePracticeAccount();
@@ -101,7 +103,12 @@ function initCloudUI(){
   $('account-close').onclick=()=>{if(cloud.session&&!cloud.expired)dialog.close();};
   form.onsubmit=async event=>{
     event.preventDefault();if(cloud.flushing){$('account-message').textContent=T('저장 요청이 끝난 뒤 다시 시도하세요.');return;}$('account-submit').disabled=true;$('account-message').textContent=T('확인 중…');
-    try{const data=await labRequest('enter',{section:$('account-section').value,student_no:$('account-number').value.trim(),name:$('account-name').value.trim()},null);cloudAccount(data);dialog.close();}
+    try{
+      const data=await labRequest('enter',{section:$('account-section').value,student_no:$('account-number').value.trim(),
+        name:$('account-name').value.trim(),...(timedMode?{mode:'timed'}:{})},null);
+      cloudAccount(data);
+      dialog.close();
+    }
     catch(error){$('account-message').textContent=error.message;}
     finally{$('account-submit').disabled=false;}
   };

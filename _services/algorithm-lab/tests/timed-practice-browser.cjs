@@ -49,7 +49,12 @@ async function run() {
       const body = route.request().postDataJSON();
       actions.push(body.action);
       if (body.action === 'enter' || body.action === 'state') {
-        return route.fulfill({json: {token: 'browser-test', student, drafts: [], passed: [], problemTotals: {}}});
+        if (body.action === 'enter') {
+          assert.equal(body.mode, 'timed');
+          assert.match(route.request().headers()['content-type'], /^text\/plain/i);
+        }
+        return route.fulfill({json: {token: 'browser-test', student, drafts: [], passed: [], problemTotals: {},
+          timedState: makeState(!started ? 'ready' : finished || now >= deadline ? 'complete' : 'active')}});
       }
       if (body.action === 'timed-practice-start' && !started) {
         started = now;

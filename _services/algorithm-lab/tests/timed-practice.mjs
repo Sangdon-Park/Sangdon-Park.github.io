@@ -88,6 +88,38 @@ test('bad model output, 429, and absent configuration all use a labeled basic hi
   assert.equal(missing.source, 'basic');
 });
 
+test('timed sign-in returns the timer with the account in one response', async () => {
+  const student = {id:'example-student', section:'01', student_no:'00000000', name:'테스트'};
+  const timedState = {state:'ready', serverNow:'2026-12-07T01:00:00Z'};
+  const requests = [];
+  const fixture = createHandler({env, fetcher:async (value, options) => {
+    const url = new URL(value);
+    requests.push(url.pathname);
+    if (url.pathname.endsWith('/rpc/dju_algolab_rate_limit')) return Response.json(true);
+    if (url.pathname.endsWith('/dju_algolab_students') && options.method === 'GET') {
+      assert.equal(url.searchParams.get('select'), 'id,section,student_no,name');
+      return Response.json([{...student, password_hash:'internal'}]);
+    }
+    if (url.pathname.endsWith('/dju_algolab_students') && options.method === 'PATCH') return Response.json([]);
+    if (url.pathname.endsWith('/dju_algolab_sessions')) return Response.json([]);
+    if (url.pathname.endsWith('/rpc/dju_algolab_timed_practice')) {
+      assert.deepEqual(JSON.parse(options.body), {p_student:student.id,p_edition:TIMED_EDITION,p_action:'status'});
+      return Response.json(timedState);
+    }
+    assert.fail('Unexpected sign-in request ' + url.pathname);
+  }});
+  const response = await fixture(new Request('https://practice.example/', {
+    method:'POST', headers:{Origin:'https://sangdon-park.github.io','Content-Type':'text/plain;charset=UTF-8'},
+    body:JSON.stringify({action:'enter',mode:'timed',section:student.section,student_no:student.student_no,name:student.name}),
+  }));
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.deepEqual(body.student, student);
+  assert.deepEqual(body.timedState, timedState);
+  assert.match(body.token, /^[a-f0-9]{64}$/);
+  assert.ok(!requests.some(route => /(dju_algolab_drafts|dju_algolab_passed)$/.test(route)));
+});
+
 test('40 active students have independent hints, two tabs share the same server slot', async () => {
   const examStart = Date.parse('2026-12-07T10:00:00+09:00');
   let now = examStart;

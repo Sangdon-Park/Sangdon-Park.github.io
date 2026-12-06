@@ -54,7 +54,7 @@ function timedAcceptRun(data) {
   timedSaveSession();
 }
 
-function timedUseAccount(id) {
+function timedUseAccount(id, initialStatus) {
   if (timed.account !== id) {
     timed.account = id;
     timed.run = null;
@@ -73,6 +73,13 @@ function timedUseAccount(id) {
     } catch {}
   }
   timed.note = '';
+  if (initialStatus) {
+    try {
+      timedAcceptRun(initialStatus);
+      timedUpdate();
+      return;
+    } catch {}
+  }
   timedUpdate();
   void timedRequest('status');
 }
