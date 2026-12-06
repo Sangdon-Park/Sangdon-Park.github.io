@@ -13,7 +13,8 @@ equally within its problem, and each problem counts equally toward the
 stores the start, final submission time, and hint usage for each session.
 
 Set `ALGOLAB_TIMED_OPENAI_API_KEY` in the project's Edge Function secrets.
-`ALGOLAB_TIMED_OPENAI_MODEL` defaults to `gpt-6-luna` with Fast mode and reasoning off.
+`ALGOLAB_TIMED_OPENAI_MODEL` defaults to `gpt-6-luna` with medium reasoning and
+Standard processing. Luna has a 4,096-token generation limit including reasoning.
 Students can enter a question of up to 200 characters and click **AI에 질문하기**.
 OpenAI receives the question, an excerpt of the current code, the problem topic,
 and a short execution signal. A blank question shows a prepared hint immediately.

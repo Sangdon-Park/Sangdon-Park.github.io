@@ -22,7 +22,7 @@ test('exactly chapters 6–10, problems 1–3; no retired grading editions or ch
   assert.deepEqual(timedProblemIds.toSorted(), official.map(p => p.id).sort());
 });
 
-test('a typed question uses Luna Fast without reference answers or identifying fields', async () => {
+test('a typed question uses Luna Standard with medium reasoning and keeps student identity private', async () => {
   let calls = 0;
   const hint = await chooseTimedHint({input: {...typed, execution: 'starter', starterDetail: true, student: 'sensitive'},
     env, fetcher: async (url, options) => {
@@ -30,20 +30,20 @@ test('a typed question uses Luna Fast without reference answers or identifying f
     assert.equal(options.headers.Authorization, 'Bearer openai-fixture');
     const payload = JSON.parse(options.body);
     assert.equal(payload.model, 'gpt-6-luna');
-    assert.deepEqual(payload.reasoning, {effort: 'none'});
-    assert.equal(payload.service_tier, 'fast');
+    assert.deepEqual(payload.reasoning, {effort: 'medium'});
+    assert.equal(payload.service_tier, 'default');
     assert.equal(payload.store, false);
     assert.equal(payload.text.format.strict, true);
     assert.ok(!options.body.includes('sensitive'));
     assert.match(payload.input, /sum_to_n/);
-    assert.equal(payload.max_output_tokens, 200);
+    assert.equal(payload.max_output_tokens, 4096);
     calls++;
-    return completion('1', loopReply, {model: 'gpt-6-luna', service_tier: 'fast'});
+    return completion('1', loopReply, {model: 'gpt-6-luna', service_tier: 'default'});
   }});
   assert.equal(calls, 1);
   assert.equal(hint.source, 'openai');
   assert.equal(hint.model, 'gpt-6-luna');
-  assert.equal(hint.serviceTier, 'fast');
+  assert.equal(hint.serviceTier, 'default');
   assert.equal(hint.hintId, 1);
   assert.equal(hint.answeredQuestion, true);
   assert.equal(hint.hint, loopReply.reply);
@@ -118,6 +118,7 @@ test('a configured alternate model still uses its original request settings', as
     assert.equal(request.model, 'gpt-4.1-mini');
     assert.equal(request.reasoning, undefined);
     assert.equal(request.service_tier, undefined);
+    assert.equal(request.max_output_tokens, 200);
     return completion('1', loopReply, {model: 'gpt-4.1-mini', service_tier: 'default'});
   }});
   assert.equal(hint.source, 'openai');

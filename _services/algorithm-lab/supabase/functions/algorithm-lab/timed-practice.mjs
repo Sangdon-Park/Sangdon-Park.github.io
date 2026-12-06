@@ -64,10 +64,10 @@ export async function chooseTimedHint({input, env, fetcher = fetch, enabled = tr
     const response = await fetcher('https://api.openai.com/v1/responses', {
       method: 'POST',
       headers: {Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json'},
-      signal: AbortSignal.timeout(14000),
+      signal: AbortSignal.timeout(luna ? 30_000 : 14_000),
       body: JSON.stringify({
-        model, store: false, max_output_tokens: 200, instructions,
-        ...(luna ? {reasoning: {effort: 'none'}, service_tier: 'fast'} : {}),
+        model, store: false, max_output_tokens: luna ? 4096 : 200, instructions,
+        ...(luna ? {reasoning: {effort: 'medium'}, service_tier: 'default'} : {}),
         input: JSON.stringify({task, language, code: excerpt, execution, error_line: line, options, previous,
           question, syntax_examples: questionExamples}),
         text: {format: {
