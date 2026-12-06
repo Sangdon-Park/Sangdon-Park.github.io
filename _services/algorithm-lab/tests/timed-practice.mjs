@@ -173,24 +173,28 @@ test('40 active students have independent hints, two tabs share the same server 
       return Response.json(true);
     }
     assert.ok(url.endsWith('/rpc/dju_algolab_timed_practice'), url);
-    const {p_student, p_edition, p_action} = JSON.parse(options.body);
+    const {p_student, p_edition, p_action, p_attempt = 1} = JSON.parse(options.body);
     assert.equal(p_edition, TIMED_EDITION);
     let run = sessions.get(p_student);
     if (p_action === 'start' && !run) {
-      run = {started: now, deadline: now + 7_200_000, next: now, finished: null};
+      run = {attempt: 1, started: now, next: now, finished: null};
       sessions.set(p_student, run);
     }
     assert.ok(run);
-    if (p_action === 'finish') run.finished ??= now;
-    let state = run.finished || now >= run.deadline ? 'complete' : 'active';
+    if (p_action === 'restart' && p_attempt === run.attempt && run.finished) {
+      run = {attempt: run.attempt + 1, started: now, next: run.next, finished: null};
+      sessions.set(p_student, run);
+    }
+    if (p_action === 'finish' && p_attempt === run.attempt) run.finished ??= now;
+    let state = run.finished ? 'complete' : 'active';
     if (p_action === 'hint') hintClaims++;
-    if (state === 'active' && p_action === 'hint') {
+    if (state === 'active' && p_action === 'hint' && p_attempt === run.attempt) {
       state = now < run.next ? 'wait' : 'claimed';
       if (state === 'claimed') run.next = now + 20_000;
     }
     const iso = value => new Date(value).toISOString();
-    return Response.json({state, serverNow: iso(now), startedAt: iso(run.started),
-      deadlineAt: iso(run.deadline), nextHintAt: iso(run.next), finishedAt: run.finished ? iso(run.finished) : null});
+    return Response.json({state, serverNow: iso(now), attempt: run.attempt, startedAt: iso(run.started),
+      nextHintAt: iso(run.next), finishedAt: run.finished ? iso(run.finished) : null});
   }});
   const tokens = Array.from({length: 40}, (_, index) => (index + 1).toString(16).padStart(64, '0'));
   const makeHash = async token => Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))).toString('hex');
@@ -205,7 +209,8 @@ test('40 active students have independent hints, two tabs share the same server 
   assert.equal(browserPreflight.status,204);
   assert.equal(browserPreflight.headers.get('Access-Control-Max-Age'),'600');
   assert.equal((await preflight('https://different.example')).status,403);
-  assert.equal(Date.parse(initial.deadlineAt) - Date.parse(initial.startedAt), 7_200_000);
+  assert.equal(initial.attempt, 1);
+  assert.equal(initial.finishedAt, null);
   assert.equal(initial.nextHintAt, initial.startedAt);
   const reload = await (await request(tokens[0], 'status', {includeHintBank: true})).json();
   assert.equal(Object.keys(reload.hintBank.problems).length, 15);
@@ -231,11 +236,25 @@ test('40 active students have independent hints, two tabs share the same server 
   assert.equal(bad.status, 400);
   now += 500;
   const resumed = await (await request(tokens[0], 'start')).json();
-  assert.equal(resumed.deadlineAt, initial.deadlineAt);
-  await request(tokens[0], 'finish');
+  assert.equal(resumed.startedAt, initial.startedAt);
+  now = examStart + 3 * 60 * 60 * 1000;
+  const afterThreeHours = await (await request(tokens[1], 'hint', {...clicked, attempt:1})).json();
+  assert.equal(afterThreeHours.state, 'claimed');
+  const firstFinish = await (await request(tokens[0], 'finish', {attempt:1})).json();
+  assert.equal(firstFinish.finishedAt, new Date(now).toISOString());
   now += 20_000;
   assert.equal((await (await request(tokens[0], 'hint', clicked)).json()).state, 'complete');
-  now = examStart + 7_200_000;
-  assert.equal((await (await request(tokens[1], 'hint', clicked)).json()).state, 'complete');
+  assert.equal((await request(tokens[0], 'restart')).status, 400);
+  const restarted = await Promise.all([1, 1].map(async attempt =>
+    (await request(tokens[0], 'restart', {attempt, includeHintBank:true})).json()));
+  for (const run of restarted) {
+    assert.equal(run.state, 'active');
+    assert.equal(run.attempt, 2);
+    assert.equal(run.finishedAt, null);
+    assert.equal(Object.keys(run.hintBank.problems).length, 15);
+  }
+  assert.equal((await (await request(tokens[0], 'finish', {attempt:1})).json()).state, 'active');
+  assert.equal((await (await request(tokens[0], 'finish', {attempt:2})).json()).state, 'complete');
+  assert.equal((await (await request(tokens[0], 'restart', {attempt:1})).json()).attempt, 2);
   assert.equal(usage, 20);
 });

@@ -1,27 +1,26 @@
 # Algorithm Lab classroom service
 
-## Two-hour timed practice
+## Fullscreen coding practice
 
-The student entry is `/algorithm-lab/?mode=timed`. Each account gets one
-two-hour session for the current activity. Practice includes problems 1–3 in
-Chapters 6–10, including the archived 6-1 and 7-1 definitions. Code and test
-results are saved locally per account and can be exported. Each timed problem
+The student entry is `/algorithm-lab/?mode=timed`. A session stays open until final
+submission. **다시 연습하기** opens another session with the saved answers. Practice
+includes problems 1–3 in Chapters 6–10, including the archived 6-1 and 7-1 definitions. Code and test
+results are saved locally per account and can be exported. Each practice problem
 publishes the same cases used for sample runs and grading. Each case counts
 equally within its problem, and each problem counts equally toward the
 100-point total. The browser runs Python, C, or Java locally. The server
-stores the start, deadline, completion time, and hint usage for the timed session.
+stores the start, final submission time, and hint usage for each session.
 
 Set `ALGOLAB_TIMED_OPENAI_API_KEY` in the project's Edge Function secrets.
-`ALGOLAB_TIMED_OPENAI_MODEL` defaults to `gpt-4.1-mini`. OpenAI receives an excerpt
-of the current code, the problem topic, and a short execution signal. Students
-can add a question of up to 200 characters before clicking **AI 힌트 받기**.
-The reply gives one next step and a short Python, C, or Java syntax example.
-The database allows the first request at once and enforces 20 seconds between
-accepted requests across tabs. The service shows a labeled basic hint and an
-authored syntax example when the provider is unavailable.
+`ALGOLAB_TIMED_OPENAI_MODEL` defaults to `gpt-6-luna` with Fast mode and reasoning off.
+Students can enter a question of up to 200 characters and click **AI에 질문하기**.
+OpenAI receives the question, an excerpt of the current code, the problem topic,
+and a short execution signal. A blank question shows a prepared hint immediately.
+Both paths share a 20-second interval between accepted requests across tabs.
 
-Apply `supabase/migrations/20261206090000_timed_practice.sql` and
-`supabase/migrations/20261206133800_timed_manual_hints.sql`, deploy the
+Apply `supabase/migrations/20261206090000_timed_practice.sql`,
+`supabase/migrations/20261206133800_timed_manual_hints.sql`, and
+`supabase/migrations/20261206160000_practice_remove_time_limit.sql`, deploy the
 `algorithm-lab` Edge Function, and publish the static files. Verify with
 `node --test _services/algorithm-lab/tests/timed-practice.mjs` and
 `node _services/algorithm-lab/tests/timed-practice-browser.cjs`. The browser test

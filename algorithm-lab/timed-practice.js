@@ -33,7 +33,7 @@ function timedNow() {
 function timedPhase() {
   if (!timedMode || !timed.account || cloud.expired) return 'connect';
   if (!timed.run) return 'ready';
-  return timed.run.finishedAt || timedNow() >= Date.parse(timed.run.deadlineAt) ? 'complete' : 'active';
+  return timed.run.finishedAt ? 'complete' : 'active';
 }
 
 function timedIsActive() {
@@ -76,20 +76,35 @@ function timedSaveSession() {
   } catch {}
 }
 
+function timedReadRun(data) {
+  const attempt = data?.attempt ?? 1;
+  if (!Number.isInteger(attempt) || attempt < 1 || !Number.isFinite(Date.parse(data?.startedAt))) return null;
+  const {startedAt, finishedAt, nextHintAt} = data;
+  return {attempt, startedAt, finishedAt, nextHintAt};
+}
+
+function timedApplyRun(run) {
+  const current = timed.run;
+  if (current && (!run || run.attempt < current.attempt
+      || (run.attempt === current.attempt && current.finishedAt && !run.finishedAt))) return false;
+  if (run?.attempt !== current?.attempt && timed.pending === 'hint') {
+    timed.hintRequest = null;
+    timed.pending = null;
+  }
+  timed.run = run;
+  return true;
+}
+
 function timedAcceptRun(data) {
   const server = Date.parse(data.serverNow);
-  if (!Number.isFinite(server)) throw new Error('연습 시간을 확인할 수 없습니다.');
-  if (timed.run?.finishedAt && !data.finishedAt) return;
+  const run = timedReadRun(data);
+  if (!Number.isFinite(server) || (data.state !== 'ready' && !run)) {
+    throw new Error('연습 상태를 확인할 수 없습니다.');
+  }
+  if (!timedApplyRun(run)) return;
   timed.time = server;
   timed.anchor = performance.now();
   if (data.hintBank?.problems) timed.hintBank = data.hintBank;
-  if (data.state !== 'ready') {
-    if (!Number.isFinite(Date.parse(data.deadlineAt))) throw new Error('연습 시간을 확인할 수 없습니다.');
-    timed.run = {
-      startedAt: data.startedAt, deadlineAt: data.deadlineAt,
-      finishedAt: data.finishedAt, nextHintAt: data.nextHintAt,
-    };
-  }
   timedSaveSession();
 }
 
@@ -105,7 +120,7 @@ function timedUseAccount(id, initialStatus) {
     timed.fullscreenNote = '';
     try {
       const data = JSON.parse(localStorage.getItem(timedCacheKey()));
-      if (data?.run && Number.isFinite(Date.parse(data.run.deadlineAt))) timed.run = data.run;
+      timed.run = timedReadRun(data?.run);
       if (Number.isFinite(data?.offset)) {
         timed.time = Date.now() + data.offset;
         timed.anchor = performance.now();
@@ -128,16 +143,21 @@ function timedUseAccount(id, initialStatus) {
 async function timedRequest(action) {
   if (!timed.account || cloud.expired || timed.syncing || timed.pending === 'finish') return;
   if (action === 'start' && timedPhase() !== 'ready') return;
+  if (action === 'restart' && timedPhase() !== 'complete') return;
   if (action === 'finish' && !timedCanWork()) return;
+  const enteringPractice = action === 'start' || action === 'restart';
+  const attempt = timed.run?.attempt;
   timed.syncing = true;
   if (action !== 'status') timed.pending = action;
   timed.note = '';
   timedUpdate();
   if (action !== 'status') controls();
   try {
-    if (action === 'start' && !await timedEnterFullscreen()) return;
-    const data = await labRequest('timed-practice-' + action,
-      action !== 'finish' && !timed.hintBank ? {includeHintBank: true} : {});
+    if (enteringPractice && !await timedEnterFullscreen()) return;
+    const data = await labRequest('timed-practice-' + action, {
+      ...((action === 'restart' || action === 'finish') ? {attempt} : {}),
+      ...(action !== 'finish' && !timed.hintBank ? {includeHintBank: true} : {}),
+    });
     timedAcceptRun(data);
   } catch (error) {
     timed.note = error.status === 401
@@ -146,7 +166,7 @@ async function timedRequest(action) {
   } finally {
     timed.syncing = false;
     if (timed.pending === action) timed.pending = null;
-    if (action === 'start' && timedPhase() !== 'active') timedExitFullscreen();
+    if (enteringPractice && timedPhase() !== 'active') timedExitFullscreen();
     timedUpdate();
     if (action !== 'status') controls();
   }
@@ -255,12 +275,6 @@ function timedRefreshProgress() {
   timedText('timed-receipt-count', '작성 ' + written + ' / 15문항 · 해결 ' + solved + ' / 15문항');
 }
 
-function timedDuration(ms) {
-  const remaining = Math.max(0, Math.ceil(ms / 1000));
-  return [Math.floor(remaining / 3600), Math.floor(remaining / 60) % 60, remaining % 60]
-    .map(n => String(n).padStart(2, '0')).join(':');
-}
-
 function timedText(id, value) {
   const node = $(id);
   if (node.textContent !== value) node.textContent = value;
@@ -287,7 +301,7 @@ async function timedEnterFullscreen() {
   timedUpdate();
   try {
     await document.documentElement.requestFullscreen();
-    if (timedPhase() !== 'active' && timed.pending !== 'start') {
+    if (timedPhase() !== 'active' && timed.pending !== 'start' && timed.pending !== 'restart') {
       timedExitFullscreen();
       return false;
     }
@@ -340,9 +354,6 @@ function timedUpdate() {
   const fullscreenSupported = timedFullscreenSupported();
   const p = problems[index];
   const key = p ? timedAnswerKey(p.id, language) : '';
-  const duration = timed.run ? Date.parse(timed.run.deadlineAt) - timedNow() : 7_200_000;
-  timedText('timed-clock', phase === 'complete' ? '00:00:00' : timedDuration(duration));
-  $('timed-clock').classList.toggle('urgent', active && duration <= 300_000);
   const student = cloud.expired ? null : cloud.session?.student;
   timedText('timed-identity', student
     ? student.section + '분반 · ' + student.student_no + ' ' + student.name + ' · 6~10장'
@@ -352,12 +363,13 @@ function timedUpdate() {
   $('timed-end').hidden = !active;
   $('timed-end').disabled = busy || timed.syncing || !working;
   $('timed-receipt').hidden = phase !== 'complete';
+  $('timed-restart').disabled = timed.syncing || !fullscreenSupported;
   const note = timed.note || ({
     connect: '반·학번·이름으로 실습 계정에 연결하세요.',
     ready: !fullscreenSupported ? timedFullscreenBrowserNote : timed.fullscreenNote
-      || '전체 화면으로 전환하면 2시간이 시작됩니다. 6~10장의 1~3번, 총 15문항을 풀게 됩니다.',
+      || '전체 화면으로 전환하면 연습이 시작됩니다. 6~10장 15문항을 시간제한 없이 풀 수 있습니다.',
     active: '',
-    complete: '',
+    complete: fullscreenSupported ? timed.fullscreenNote : timedFullscreenBrowserNote,
   })[phase];
   timedText('timed-run-note', note);
   $('timed-run-note').hidden = !note;
@@ -383,9 +395,7 @@ function timedUpdate() {
         job = null;
       }
       setResult('연습이 끝났습니다. 답안과 채점 결과를 내려받을 수 있습니다.');
-      timedText('timed-receipt-note', timed.run?.finishedAt
-        ? '연습을 마쳤습니다. 저장한 답안과 채점 결과를 확인할 수 있습니다.'
-        : '제한 시간이 끝났습니다. 저장한 답안과 채점 결과를 확인할 수 있습니다.');
+      timedText('timed-receipt-note', '연습을 마쳤습니다. 답안과 채점 결과를 확인하거나 저장한 답안으로 다시 연습할 수 있습니다.');
       window.scrollTo(0, 0);
       if (wasActive) $('timed-receipt-title').focus({preventScroll: true});
     }
@@ -467,6 +477,7 @@ async function timedRequestHint() {
   const question = $('timed-hint-question').value.trim();
   const evidence = timedEvidence(p, code);
   const previous = timed.hints[key]?.hintId;
+  const attempt = timed.run.attempt;
   const preview = question ? null : timedBasicHint(p.id, evidence.execution, previous);
   const request = {key, question, preview};
   timed.hintNote = '';
@@ -476,10 +487,11 @@ async function timedRequestHint() {
   timedUpdate();
   try {
     const data = await labRequest('timed-practice-hint', {
-      trigger: 'click', problem: p.id, language, ...evidence, previous, ...(question ? {code, question} : {}),
+      trigger: 'click', problem: p.id, language, attempt, ...evidence, previous, ...(question ? {code, question} : {}),
     }, cloud.session.token, {signal: AbortSignal.timeout(45_000)});
     if (timed.hintRequest !== request) return;
     timedAcceptRun(data);
+    if (timed.run?.attempt !== attempt) return;
     const next = Date.parse(data.nextHintAt);
     if (Number.isFinite(next)) timedHoldHintSlot(next);
     if (data.state === 'claimed' && typeof data.hint === 'string' && data.hint.length <= 160
@@ -528,13 +540,13 @@ function timedDownload() {
     })),
   }));
   const file = new Blob([JSON.stringify({
-    practice: '2시간 실전 연습', student: saved.student, run: timed.run,
+    practice: '실전 코딩 연습', student: saved.student, run: timed.run,
     solved: answers.filter(p => p.solved).length, total: 15, score: timedTotalScore(), answers,
   }, null, 2)], {type: 'application/json'});
   const url = URL.createObjectURL(file);
   const link = document.createElement('a');
   link.href = url;
-  link.download = '알고리즘_2시간실전연습.json';
+  link.download = '알고리즘_실전코딩연습.json';
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
@@ -557,6 +569,7 @@ function initTimedPractice() {
   runtime.append($('engine'), $('retry'));
   document.querySelector('.editor-toolbar').after(runtime);
   $('timed-start').onclick = () => timedRequest('start');
+  $('timed-restart').onclick = () => timedRequest('restart');
   $('timed-end').onclick = timedConfirmSubmit;
   $('timed-return').onclick = () => $('timed-end-confirm').close();
   $('timed-confirm-end').onclick = () => {
@@ -580,7 +593,7 @@ function initTimedPractice() {
   $('timed-hint-request').onclick = timedRequestHint;
   $('timed-hint-question').addEventListener('input', timedUpdate);
   [...$('chapter').options].filter(option => Number(option.value) < 6).forEach(option => option.remove());
-  $('account-description').textContent = '실습 계정을 연결한 뒤 2시간 연습을 시작할 수 있습니다.';
+  $('account-description').textContent = '실습 계정을 연결한 뒤 시간제한 없이 연습할 수 있습니다.';
   $('account-help').textContent = '같은 브라우저에서 답안을 이어서 풀 수 있습니다. AI에 질문할 때 현재 코드와 입력한 질문이 OpenAI로 전송됩니다.';
   $('account-submit').textContent = '실습 계정 연결';
   timedUpdate();
@@ -596,8 +609,7 @@ function initTimedPractice() {
     if (event.key === timedHintSlotKey()) timedUpdate();
     if (event.key === timedCacheKey() && event.newValue) {
       try {
-        const run = JSON.parse(event.newValue).run;
-        if (run?.finishedAt || (!timed.run && run?.deadlineAt)) timed.run = run;
+        timedApplyRun(timedReadRun(JSON.parse(event.newValue).run));
       } catch {}
       timedUpdate();
     }

@@ -41,13 +41,14 @@ async function run() {
   const browserErrors = [];
   const actions = [];
   let now = Date.parse('2026-12-07T10:00:00+09:00');
-  let started, deadline, finished, next;
+  let started, finished, next, attempt;
   let releaseBasic, releaseQuestion;
   const basicResponse = new Promise(resolve => { releaseBasic = resolve; });
   const questionResponse = new Promise(resolve => { releaseQuestion = resolve; });
   const iso = time => time == null ? null : new Date(time).toISOString();
-  const makeState = (state) => ({state, serverNow: iso(now), startedAt: iso(started),
-    deadlineAt: iso(deadline), finishedAt: iso(finished), nextHintAt: iso(next)});
+  const makeState = (state = !started ? 'ready' : finished ? 'complete' : 'active') => ({
+    state, serverNow: iso(now), attempt, startedAt: iso(started), finishedAt: iso(finished), nextHintAt: iso(next),
+  });
   page.on('pageerror', error => browserErrors.push(error.message));
   try {
     await context.route(localClassroom, async route => {
@@ -59,21 +60,31 @@ async function run() {
           assert.match(route.request().headers()['content-type'], /^text\/plain/i);
         }
         return route.fulfill({json: {token: 'browser-test', student, drafts: [], passed: [], problemTotals: {},
-          timedState: {...makeState(!started ? 'ready' : finished || now >= deadline ? 'complete' : 'active'),
-            hintBank: timedHintBank}}});
+          timedState: {...makeState(), hintBank: timedHintBank}}});
       }
       if (body.action === 'timed-practice-start' && !started) {
         started = now;
-        deadline = now + 7_200_000;
+        attempt = 1;
         next = now;
       }
-      if (body.action === 'timed-practice-finish') finished = now;
+      if (body.action === 'timed-practice-restart') {
+        assert.equal(body.attempt, attempt);
+        assert.ok(finished);
+        started = now;
+        finished = undefined;
+        attempt++;
+      }
+      if (body.action === 'timed-practice-finish') {
+        assert.equal(body.attempt, attempt);
+        finished = now;
+      }
       if (body.action === 'timed-practice-hint') {
+        assert.equal(body.attempt, attempt);
         assert.equal(body.trigger, 'click');
         assert.equal(body.problem, 'F06-01-v3');
         assert.equal(body.language, 'python');
         assert.doesNotMatch(JSON.stringify(body), /학번|로컬검증|00000000/);
-        assert.ok(now >= next && now < deadline);
+        assert.ok(now >= next && !finished);
         next = now + 20_000;
         const count = actions.filter(action => action === 'timed-practice-hint').length;
         if (count === 2) {
@@ -91,7 +102,7 @@ async function run() {
         return route.fulfill({json: {...makeState('claimed'), hintId, source:'basic',
           hint:tip.hint, syntax:tip.syntax.python}});
       }
-      return route.fulfill({json: {...makeState(!started ? 'ready' : finished || now >= deadline ? 'complete' : 'active'),
+      return route.fulfill({json: {...makeState(),
         ...(body.includeHintBank ? {hintBank: timedHintBank} : {})}});
     });
     await context.route('**/js/site-analytics.js*', route => route.fulfill({contentType: 'text/javascript', body: ''}));
@@ -158,7 +169,7 @@ async function run() {
     await page.locator('#timed-start').click();
     await page.waitForFunction(() => document.getElementById('timed-run-note').textContent.includes('전체 화면을 열지 못했습니다'));
     assert.equal(actions.includes('timed-practice-start'), false);
-    assert.equal(await page.locator('#timed-clock').innerText(), '02:00:00');
+    assert.equal(await page.locator('#timed-clock').count(), 0);
     await page.evaluate(() => { delete document.documentElement.requestFullscreen; });
     await page.locator('#timed-start').click();
     await page.locator('#timed-end').waitFor();
@@ -215,9 +226,8 @@ async function run() {
     });
     assert.equal(await page.evaluate(() => index), 0);
     assert.equal(actions.includes('timed-practice-finish'), false);
-    const leftAt = await page.locator('#timed-clock').innerText();
     await advance(2_000);
-    assert.notEqual(await page.locator('#timed-clock').innerText(), leftAt);
+    assert.equal(await focusDialog.isVisible(), true);
     await returnToFullscreen();
     assert.equal(await page.locator('main').isVisible(), true);
     assert.equal(await page.evaluate(() => editor.getOption('readOnly')), false);
@@ -264,6 +274,12 @@ async function run() {
     assert.equal(await page.locator('#timed-hint-caption').innerText(), '기본 한 줄 힌트');
     assert.equal(await page.locator('#timed-hint-syntax').innerText(), 'for i in range(1, n + 1):');
     assert.equal(countHints(), 3);
+    await page.evaluate(() => {
+      const cache = JSON.parse(localStorage.getItem(timedCacheKey()));
+      cache.run.deadlineAt = new Date(Date.now() - 1000).toISOString();
+      delete cache.run.attempt;
+      localStorage.setItem(timedCacheKey(), JSON.stringify(cache));
+    });
     await page.reload();
     await page.locator('#timed-end').waitFor();
     await page.waitForFunction(() => Boolean(timed.hintBank?.problems['F06-01-v3']));
@@ -272,7 +288,6 @@ async function run() {
     assert.equal(await page.locator('#judge').isDisabled(), true);
     await returnToFullscreen();
     assert.equal(await page.evaluate(() => getCode()), answer);
-    assert.notEqual(await page.locator('#timed-clock').innerText(), '02:00:00');
     await page.locator('#judge:enabled').waitFor({timeout: 180_000});
     await page.evaluate(code => editor.setValue(code), partialAnswer);
     await page.locator('#sample').click();
@@ -317,19 +332,31 @@ async function run() {
       document.dispatchEvent(new Event('visibilitychange'));
     });
     assert.equal(await focusDialog.isVisible(), true);
-    await advance(7_200_000);
+    const threeHours = 3 * 60 * 60 * 1000;
+    await advance(threeHours);
+    assert.equal(await page.evaluate(() => timedPhase()), 'active');
+    assert.equal(await focusDialog.isVisible(), true);
+    assert.equal(await page.locator('#timed-receipt').isVisible(), false);
+    await returnToFullscreen();
+    await page.locator('#timed-end:enabled').click();
+    await page.locator('#timed-confirm-end').click();
     await page.locator('#timed-download').waitFor();
-    await focusDialog.waitFor({state: 'hidden'});
+    await page.waitForFunction(() => !document.fullscreenElement);
+    assert.equal(actions.filter(action => action === 'timed-practice-finish').length, 1);
     assert.equal((await colors(page.locator('#timed-receipt')))[0], examGreen);
     assert.equal(await page.locator('#timed-receipt-title').innerText(), '수고 많으셨습니다.');
-    assert.match(await page.locator('#timed-receipt-note').innerText(), /제한 시간이 끝났습니다/);
-    assert.equal(await page.locator('#timed-clock').innerText(), '00:00:00');
+    assert.match(await page.locator('#timed-receipt-note').innerText(), /연습을 마쳤습니다/);
+    assert.equal(await page.locator('#timed-clock').count(), 0);
     assert.equal(await page.locator('#judge').isDisabled(), true);
     assert.equal(await hintButton.isDisabled(), true);
     assert.equal(countHints(), 3);
     const download = page.waitForEvent('download');
     await page.locator('#timed-download').click();
     const report = JSON.parse(await fs.readFile(await (await download).path(), 'utf8'));
+    assert.equal(report.practice, '실전 코딩 연습');
+    assert.equal(report.run.attempt, 1);
+    assert.ok(Date.parse(report.run.finishedAt) - Date.parse(report.run.startedAt) >= threeHours);
+    assert.equal(Object.hasOwn(report.run, 'deadlineAt'), false);
     assert.equal(report.total, 15);
     assert.equal(report.solved, 1);
     assert.equal(report.score, 6.7);
@@ -345,16 +372,23 @@ async function run() {
     await page.locator('#timed-review').click();
     assert.equal(await page.locator('main').isVisible(), false);
 
-    started = deadline = finished = next = undefined;
-    await page.evaluate(account => localStorage.removeItem('dju-algorithm-lab-timed-v1:session:' + account), student.id);
-    await page.goto(base + '/algorithm-lab/?mode=timed');
-    await page.locator('#timed-start:enabled').click();
+    await page.reload();
+    await page.locator('#timed-restart:enabled').click();
     await fullscreen();
+    await page.waitForFunction(() => timed.run.attempt === 2 && timedCanWork());
+    assert.equal(actions.filter(action => action === 'timed-practice-restart').length, 1);
+    await question(1).click();
+    assert.equal(await page.evaluate(() => getCode()), answer);
+    assert.equal(await page.locator('#timed-score').innerText(), '총점 6.7점 / 100점');
+    await page.evaluate(run => timedAcceptRun({...run, state:'complete', serverNow:new Date().toISOString()}), report.run);
+    assert.equal(await page.evaluate(() => timedCanWork()), true);
+    await page.evaluate(code => editor.setValue(code), partialAnswer);
+    assert.equal(await page.evaluate(() => getCode()), partialAnswer);
     await page.locator('#timed-end:enabled').click();
     await page.locator('#timed-confirm-end').click();
     await page.locator('#timed-receipt').waitFor();
     await page.waitForFunction(() => !document.fullscreenElement);
-    assert.equal(actions.filter(action => action === 'timed-practice-finish').length, 1);
+    assert.equal(actions.filter(action => action === 'timed-practice-finish').length, 2);
     assert.match(await page.locator('#timed-receipt-note').innerText(), /연습을 마쳤습니다/);
     await page.locator('#cloud-logout').click();
     await page.locator('#account-dialog[open]').waitFor();
@@ -369,7 +403,7 @@ async function run() {
     assert.equal(await page.locator('#timed-panel').isVisible(), false);
     assert.equal((await colors(page.locator('html')))[0], 'rgb(13, 18, 28)');
     assert.deepEqual(browserErrors, []);
-    console.log('Browser fullscreen start, resume, locked actions, running grades, expiry, submission, hints, scoring and ordinary practice passed.');
+    console.log('Browser fullscreen, legacy draft recovery, study beyond three hours, submission, repeat practice, hints and scoring passed.');
   } finally {
     await browser.close();
     await new Promise(resolve => server.close(resolve));

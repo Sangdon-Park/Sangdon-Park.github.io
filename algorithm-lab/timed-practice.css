@@ -60,14 +60,6 @@
 #timed-panel h2 { margin: 0; font-size: clamp(17px, 2.15vw, 25px); }
 #timed-identity { margin: 4px 0 0; color: var(--exam-muted); font-size: .84rem; }
 #timed-run-note { max-width: 1376px; margin: 8px auto 0; color: var(--exam-muted); font-size: .88rem; }
-.timed-timer { text-align: right; }
-.timed-timer span { display: block; color: var(--exam-muted); font-size: .76rem; }
-#timed-clock {
-  display: block;
-  font: 600 clamp(22px, 2.6vw, 32px)/1.2 Consolas, "Courier New", monospace;
-  font-variant-numeric: tabular-nums;
-}
-#timed-clock.urgent { color: var(--exam-error); }
 
 .timed-mode > main {
   display: grid;
@@ -363,7 +355,6 @@
   .timed-run-heading, .timed-run-actions { gap: 6px 10px; }
   .timed-run-heading > div:first-child { flex-basis: 100%; }
   .timed-run-heading .timed-run-actions { width: 100%; }
-  .timed-timer { margin-right: auto; text-align: left; }
   #timed-identity { font-size: 11px; }
   #timed-panel button { padding: 6px 8px; }
   #timed-hint-next { order: 2; flex-basis: 100%; }
