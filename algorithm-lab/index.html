@@ -3,6 +3,11 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>알고리즘 Python·C·Java 코딩 실습 · 대전대학교</title>
+  <script>
+    if (new URLSearchParams(location.search).get('mode') === 'timed') {
+      document.documentElement.classList.add('timed-exam');
+    }
+  </script>
   <link rel="stylesheet" href="vendor/codemirror/codemirror.css">
   <link rel="stylesheet" href="style.css?v=20260914-studio1">
   <link rel="stylesheet" href="studio.css?v=20260914-studio1">
@@ -10,7 +15,7 @@
   <link rel="stylesheet" href="custom-inputs.css?v=20261011-ch4-scope">
   <link rel="stylesheet" href="chapter-seven.css?v=20261102-ch7-practice">
   <link rel="stylesheet" href="utilities.css?v=20260914-i18n1"><link rel="stylesheet" href="compact-layout.css?v=20260922-java"><link rel="stylesheet" href="chapter.css?v=20260920-front"><link rel="stylesheet" href="exercise-study.css?v=20260922-java"><link rel="stylesheet" href="practice-hints.css?v=20261012-progressive"><link rel="stylesheet" href="workspace-layout.css?v=20260922-java">
-  <link rel="stylesheet" href="timed-practice.css?v=20261206-focus">
+  <link rel="stylesheet" href="timed-practice.css?v=20261206-exam-colors">
 </head>
 <body>
   <header><div class="brand"><span class="brand-mark" aria-hidden="true">&lt;/&gt;</span><div><span class="eyebrow">DAEJEON UNIVERSITY / COMPUTER ENGINEERING</span><h1>Algorithm Lab <span>알고리즘 코딩 실습</span></h1></div></div><div class="status"><span id="engine">Python 준비 중…</span><button id="retry" hidden>다시 연결</button><strong id="progress">0 / 12 해결</strong></div></header>
@@ -117,7 +122,7 @@
   <script src="vendor/codemirror/closebrackets.js"></script>
   <script src="vendor/codemirror/comment.js"></script>
   <script src="editor.js?v=20260922-java"></script>
-  <script src="timed-practice.js?v=20261206-focus"></script>
+  <script src="timed-practice.js?v=20261206-exam-colors"></script>
   <script src="cloud.js?v=20261206-timed"></script>
   <script src="compact-layout.js?v=20260922-java"></script>
   <script src="workspace-layout.js?v=20260922-java"></script>

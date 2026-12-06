@@ -1,4 +1,4 @@
-const timedMode = new URLSearchParams(location.search).get('mode') === 'timed';
+const timedMode = document.documentElement.classList.contains('timed-exam');
 const timedLanguages = ['python', 'c', 'java'];
 const timed = {
   account: null, run: null, time: 0, anchor: 0, hints: {},

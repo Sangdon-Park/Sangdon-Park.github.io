@@ -82,9 +82,19 @@ async function run() {
     const fullscreen = () => page.waitForFunction(() => document.fullscreenElement === document.documentElement);
     const focusDialog = page.locator('#timed-focus-dialog[open]');
     const question = number => page.locator('#timed-questions button').nth(number - 1);
+    const colors = (locator, pseudo = null) => locator.evaluate((el, part) => {
+      const style = getComputedStyle(el, part);
+      return [style.backgroundColor, style.color, style.borderTopColor];
+    }, pseudo);
+    const examGreen = 'rgb(217, 249, 157)';
+    const examInk = 'rgb(23, 34, 12)';
+    const examLine = 'rgb(159, 189, 117)';
 
     await page.goto(base + '/algorithm-lab/?mode=timed');
     await page.locator('#account-dialog[open]').waitFor();
+    assert.deepEqual(await colors(page.locator('html')), [examGreen, examInk, examInk]);
+    assert.deepEqual(await colors(page.locator('#account-dialog')), [examGreen, examInk, examLine]);
+    assert.equal((await colors(page.locator('#account-dialog'), '::backdrop'))[0], 'rgba(0, 0, 0, 0)');
     await page.locator('#account-number').fill(student.student_no);
     await page.locator('#account-name').fill(student.name);
     await page.locator('#account-submit').click();
@@ -98,6 +108,11 @@ async function run() {
     await page.locator('#timed-start').click();
     await page.locator('#timed-end').waitFor();
     await fullscreen();
+    assert.equal((await colors(page.locator('main')))[0], examGreen);
+    assert.deepEqual(await colors(question(1)), [examInk, 'rgb(255, 255, 255)', examInk]);
+    assert.deepEqual(await colors(question(2)), ['rgba(0, 0, 0, 0)', 'rgb(53, 72, 35)', examLine]);
+    assert.deepEqual(await colors(page.locator('#examples pre').first()), ['rgb(236, 252, 203)', examInk, 'rgb(138, 169, 103)']);
+    assert.deepEqual(await colors(page.locator('.CodeMirror')), ['rgb(240, 251, 218)', 'rgb(23, 33, 20)', 'rgb(130, 155, 88)']);
     assert.equal(await page.locator('#title').innerText(), '1부터 n까지의 합');
     assert.equal(await page.locator('#cloud-logout').isVisible(), false);
     assert.equal(await page.locator('.ai-hint-panel').isVisible(), false);
@@ -109,6 +124,7 @@ async function run() {
     assert.match(await page.locator('#timed-question-label').innerText(), /문제 15 \/ 15 · 10장 3번/);
     await page.locator('#timed-next').click();
     await page.locator('#timed-end-confirm[open]').waitFor();
+    assert.deepEqual(await colors(page.locator('#timed-end-confirm')), [examGreen, examInk, examLine]);
     assert.match(await page.locator('#timed-confirm-count').innerText(), /미작성 문항은 15개/);
     await page.locator('#timed-return').click();
     await page.locator('#timed-previous').click();
@@ -127,6 +143,10 @@ async function run() {
     await page.evaluate(code => editor.setValue(code), answer);
     assert.match(await question(1).getAttribute('aria-label'), /· 작성$/);
     assert.equal(await page.locator('#timed-answered').innerText(), '1 / 15 작성');
+    await question(2).click();
+    await question(1).evaluate(button => Promise.all(button.getAnimations().map(animation => animation.finished)));
+    assert.deepEqual(await colors(question(1)), ['rgb(233, 235, 237)', 'rgb(48, 51, 57)', 'rgb(217, 221, 224)']);
+    await question(1).click();
     await advance(1_000);
     assert.equal(countHints(), 0);
     assert.equal(await hintButton.isEnabled(), true);
@@ -159,6 +179,7 @@ async function run() {
     assert.equal(Math.round((await page.locator('#timed-panel').boundingBox()).y), 0);
     await advance(7_200_000);
     await page.locator('#timed-download').waitFor();
+    assert.equal((await colors(page.locator('#timed-receipt')))[0], examGreen);
     assert.equal(await page.locator('#timed-receipt-title').innerText(), '수고 많으셨습니다.');
     assert.match(await page.locator('#timed-receipt-note').innerText(), /제한 시간이 끝났습니다/);
     assert.equal(await page.locator('#timed-clock').innerText(), '00:00:00');
@@ -202,6 +223,7 @@ async function run() {
     await page.waitForFunction(() => document.querySelectorAll('#problems .problem-id').length === 3);
     assert.deepEqual(await page.locator('#problems .problem-id').allTextContents(), ['6-2', '6-3', '6-4']);
     assert.equal(await page.locator('#timed-panel').isVisible(), false);
+    assert.equal((await colors(page.locator('html')))[0], 'rgb(13, 18, 28)');
     assert.deepEqual(browserErrors, []);
     console.log('Browser login, fullscreen and restore, exam navigation, manual hints, scoring, expiry, submission, review, download, and ordinary practice passed.');
   } finally {
