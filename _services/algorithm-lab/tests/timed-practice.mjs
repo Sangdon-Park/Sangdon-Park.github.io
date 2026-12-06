@@ -9,8 +9,8 @@ const input = {problem: 'F06-01-v3', language: 'python', code: 'def sum_to_n(n):
   execution: 'none', line: null, previous: null};
 const env = name => ({SUPABASE_URL: 'https://practice-db.example', SUPABASE_SERVICE_ROLE_KEY: 'db-fixture',
   ALGOLAB_TIMED_OPENAI_API_KEY: 'openai-fixture'})[name];
-const completion = id => Response.json({status: 'completed',
-  output: [{type: 'message', content: [{type: 'output_text', text: JSON.stringify({id})}]}]});
+const completion = (id, extra = {}) => Response.json({status: 'completed',
+  output: [{type: 'message', content: [{type: 'output_text', text: JSON.stringify({id, ...extra})}]}]});
 
 test('exactly chapters 6–10, problems 1–3; no retired grading editions or challenges', () => {
   const official = bank.filter(p => p.finalExam && !p.retired && p.chapter >= 6 && p.chapter <= 10 && p.examOrder <= 3);
@@ -37,6 +37,45 @@ test('OpenAI selects a small authored hint without reference answers or identify
   assert.equal(hint.source, 'openai');
   assert.equal(hint.hintId, 1);
   assert.ok(hint.hint.length <= 80 && !/[\r\n`]/.test(hint.hint));
+  assert.equal(hint.syntax, 'for i in range(1, n + 1):');
+});
+
+test('each of the 15 topics has three bounded syntax examples per language', async () => {
+  for (const problem of timedProblemIds) {
+    for (const language of ['python','c','java']) {
+      for (const id of ['0','1','2']) {
+        const hint = await chooseTimedHint({input: {...input, problem, language}, env,
+          fetcher: async () => completion(id)});
+        assert.equal(hint.source, 'openai');
+        assert.ok(hint.hint.length > 0 && hint.hint.length <= 160, problem);
+        assert.ok(hint.syntax.length > 0 && hint.syntax.length <= 120, problem);
+      }
+    }
+  }
+});
+
+test('answers the optional question and supplies a server-authored syntax example', async () => {
+  const question = '배열을 0으로 채우는 구문이 뭐예요?';
+  const reply = '배열을 선언할 때 초기값을 지정하면 됩니다. 반복하기 전에 필요한 크기부터 확인하세요.';
+  const hint = await chooseTimedHint({input: {...input, question, language:'java'}, env,
+    fetcher: async (_url, options) => {
+      const request = JSON.parse(options.body);
+      const context = JSON.parse(request.input);
+      assert.equal(context.question, question);
+      assert.equal(context.language,'java');
+      assert.deepEqual(request.text.format.schema.required, ['id','reply','syntaxKey']);
+      assert.ok(request.text.format.schema.properties.syntaxKey.enum.includes('array'));
+      return completion('0', {reply, syntaxKey:'array'});
+    }});
+  assert.equal(hint.source, 'openai');
+  assert.equal(hint.answeredQuestion, true);
+  assert.equal(hint.hint, reply);
+  assert.equal(hint.syntax, 'int[] values = new int[n];');
+  const rejected = await chooseTimedHint({input: {...input, question}, env,
+    fetcher: async () => completion('0', {reply: '가'.repeat(161), syntaxKey:'array'})});
+  assert.equal(rejected.source, 'basic');
+  assert.equal(rejected.answeredQuestion, undefined);
+  assert.equal(rejected.syntax, 'total = 0');
 });
 
 test('bad model output, 429, and absent configuration all use a labeled basic hint', async () => {
@@ -92,12 +131,18 @@ test('40 active students have independent hints, two tabs share the same server 
     body: JSON.stringify({action: 'timed-practice-' + action, ...body}),
   }));
   const initial = await (await request(tokens[0], 'start')).json();
+  const preflight = origin => fixture(new Request('https://practice.example/', {method:'OPTIONS', headers:{Origin:origin}}));
+  const browserPreflight = await preflight('https://sangdon-park.github.io');
+  assert.equal(browserPreflight.status,204);
+  assert.equal(browserPreflight.headers.get('Access-Control-Max-Age'),'600');
+  assert.equal((await preflight('https://different.example')).status,403);
   assert.equal(Date.parse(initial.deadlineAt) - Date.parse(initial.startedAt), 7_200_000);
   assert.equal(initial.nextHintAt, initial.startedAt);
   const joined = await Promise.all(tokens.slice(1).map(token => request(token, 'start')));
   assert.ok(joined.every(result => result.ok));
   const staleRequest = await request(tokens[0], 'hint', input);
   assert.equal(staleRequest.status, 400);
+  assert.equal((await request(tokens[0], 'hint', {...input, trigger:'click', question:'가'.repeat(201)})).status,400);
   assert.equal(hintClaims, 0);
   assert.equal(usage, 0);
 

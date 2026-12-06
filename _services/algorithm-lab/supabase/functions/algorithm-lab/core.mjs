@@ -65,7 +65,7 @@ export function createHandler({env,fetcher=fetch}){
     const cors={'Access-Control-Allow-Origin':origin&&origins.has(origin)?origin:'https://sangdon-park.github.io','Access-Control-Allow-Headers':'authorization,content-type','Access-Control-Allow-Methods':'POST, OPTIONS','Vary':'Origin','Cache-Control':'no-store','Content-Type':'application/json; charset=utf-8'};
     const respond=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:cors});
     if(origin&&!origins.has(origin))return respond({error:'허용되지 않은 사이트입니다.'},403);
-    if(req.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
+    if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{...cors,'Access-Control-Max-Age':'600'}});
     if(req.method!=='POST')return respond({error:'POST 요청만 허용됩니다.'},405);
     try{
       if(Number(req.headers.get('Content-Length')||0)>600000)fail(413,'전송 크기를 초과했습니다.');

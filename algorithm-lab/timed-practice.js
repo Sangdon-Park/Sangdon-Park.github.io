@@ -3,7 +3,7 @@ const timedLanguages = ['python', 'c', 'java'];
 const timed = {
   account: null, run: null, time: 0, anchor: 0, hints: {},
   nextAttempt: 0, pending: null, syncing: false, lastPhase: '', note: '', hintNote: '',
-  enteringFullscreen: false, windowed: false, reviewing: false,
+  enteringFullscreen: false, windowed: false, reviewing: false, questionKey: '',
 };
 
 function timedProblems(bank) {
@@ -60,6 +60,7 @@ function timedUseAccount(id) {
     timed.run = null;
     timed.time = timed.nextAttempt = 0;
     timed.hints = {};
+    $('timed-hint-question').value = '';
     timed.windowed = false;
     try {
       const data = JSON.parse(localStorage.getItem(timedCacheKey()));
@@ -290,15 +291,25 @@ function timedUpdate() {
   const hint = timed.hints[key];
   const solved = p && timedSolved(p, [language]);
   const timeLeft = timedHintDelay();
+  const question = $('timed-hint-question');
+  if (timed.questionKey !== key) {
+    timed.questionKey = key;
+    question.value = '';
+  }
+  $('timed-hint-ask').hidden = Boolean(solved) || phase === 'complete';
+  question.disabled = !active || timed.pending === 'hint';
   $('timed-hint-request').disabled = !timedIsActive() || !p || solved || !!timed.pending
     || timed.syncing || !navigator.onLine || timeLeft > 0;
-  timedText('timed-hint-caption', solved ? '채점 통과' : hint?.source === 'basic' ? '기본 한 줄 힌트' : 'AI 한 줄 힌트');
+  timedText('timed-hint-caption', solved ? '채점 통과' : hint?.source === 'basic' ? '기본 한 줄 힌트'
+    : hint?.answeredQuestion ? 'AI 질문 답변' : 'AI 한 줄 힌트');
   const hintText = phase === 'complete' ? '연습이 끝났습니다.'
     : !active ? '연습을 시작하면 한 줄 힌트를 요청할 수 있습니다.'
     : solved ? '현재 코드가 전체 검사를 통과했습니다.'
     : hint?.hint || '막힐 때 AI 힌트 받기를 눌러 주세요.';
   timedText('timed-hint', hintText);
-  timedText('timed-hint-next', !active || solved ? '' : timed.pending === 'hint' ? '힌트를 고르는 중입니다.'
+  $('timed-hint-example').hidden = !active || solved || !hint?.syntax;
+  timedText('timed-hint-syntax', hint?.syntax || '');
+  timedText('timed-hint-next', !active || solved ? '' : timed.pending === 'hint' ? '힌트를 준비하고 있습니다.'
     : !navigator.onLine ? '인터넷 연결을 확인해 주세요.'
     : timeLeft ? '다시 요청하기까지 ' + timeLeft + '초' : timed.hintNote);
 }
@@ -334,6 +345,7 @@ async function timedRequestHint() {
   if (!p || timedSolved(p, [language])) return;
   const code = getCode();
   const key = timedAnswerKey(p.id, language);
+  const question = $('timed-hint-question').value.trim();
   const evidence = timedEvidence(p, code);
   const activeAccount = timed.account;
   timed.hintNote = '';
@@ -342,14 +354,16 @@ async function timedRequestHint() {
   timedUpdate();
   try {
     const data = await labRequest('timed-practice-hint', {
-      trigger: 'click', problem: p.id, language, code, ...evidence, previous: timed.hints[key]?.hintId,
-    }, cloud.session.token, {signal: AbortSignal.timeout(12_000)});
+      trigger: 'click', problem: p.id, language, code, question, ...evidence, previous: timed.hints[key]?.hintId,
+    }, cloud.session.token, {signal: AbortSignal.timeout(45_000)});
     if (timed.account !== activeAccount) return;
     timedAcceptRun(data);
     timed.nextAttempt = 0;
-    if (data.state === 'claimed' && typeof data.hint === 'string' && data.hint.length <= 80
+    if (data.state === 'claimed' && typeof data.hint === 'string' && data.hint.length <= 160
       && ['openai', 'basic'].includes(data.source) && Number.isInteger(data.hintId)) {
-      timed.hints[key] = {hint: data.hint, hintId: data.hintId, source: data.source};
+      const syntax = typeof data.syntax === 'string' && data.syntax.length <= 120 ? data.syntax : '';
+      timed.hints[key] = {hint: data.hint, syntax, hintId: data.hintId, source: data.source,
+        answeredQuestion: Boolean(question) && data.answeredQuestion === true};
       timedSaveSession();
     }
   } catch (error) {
@@ -439,7 +453,7 @@ function initTimedPractice() {
   $('timed-hint-request').onclick = timedRequestHint;
   [...$('chapter').options].filter(option => Number(option.value) < 6).forEach(option => option.remove());
   $('account-description').textContent = '실습 계정을 연결한 뒤 2시간 연습을 시작할 수 있습니다.';
-  $('account-help').textContent = '같은 브라우저에서 답안을 이어서 풀 수 있습니다. AI 힌트 받기를 누르면 현재 코드가 OpenAI에 전송됩니다.';
+  $('account-help').textContent = '같은 브라우저에서 답안을 이어서 풀 수 있습니다. AI 힌트를 요청할 때 현재 코드와 입력한 질문이 OpenAI로 전송됩니다.';
   $('account-submit').textContent = '실습 계정 연결';
   timedUpdate();
   setInterval(timedUpdate, 500);

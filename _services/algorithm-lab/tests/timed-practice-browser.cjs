@@ -13,6 +13,8 @@ const localClassroom = 'https://tltrbkttwzvwghaplurl.supabase.co/functions/v1/al
 const questionIds = ['6-1', '6-2', '6-3', '7-1', '7-2', '7-3', '8-1', '8-2', '8-3', '9-1',
   '9-2', '9-3', '10-1', '10-2', '10-3'];
 const answer = 'def sum_to_n(n):\n    return n * (n + 1) // 2';
+const hintQuestion = '배열을 0으로 초기화하려면 어떻게 써요?';
+const hintReply = '리스트에 0을 넣고 곱셈으로 필요한 만큼 반복하면 됩니다.';
 
 const server = http.createServer(async (request, response) => {
   const url = new URL(request.url, 'http://127.0.0.1');
@@ -63,8 +65,12 @@ async function run() {
         assert.ok(now >= next && now < deadline);
         next = now + 20_000;
         const count = actions.filter(action => action === 'timed-practice-hint').length;
+        assert.equal(body.question, count === 2 ? hintQuestion : '');
         return route.fulfill({json: {...makeState('claimed'), hintId: 0,
-          source: count === 1 ? 'openai' : 'basic', hint: '마지막 숫자도 계산에 들어가는지 보세요.'}});
+          source: count === 3 ? 'basic' : 'openai',
+          hint: count === 2 ? hintReply : '마지막 숫자도 계산에 들어가는지 보세요.',
+          syntax: count === 2 ? 'values = [0] * n' : 'for i in range(1, n + 1):',
+          answeredQuestion: count === 2}});
       }
       return route.fulfill({json: makeState(!started ? 'ready' : finished || now >= deadline ? 'complete' : 'active')});
     });
@@ -100,6 +106,7 @@ async function run() {
     await page.locator('#account-submit').click();
     await page.locator('#timed-start:enabled').waitFor();
     const hintButton = page.locator('#timed-hint-request');
+    const questionInput = page.locator('#timed-hint-question');
     assert.equal(await page.locator('main').isVisible(), false);
     assert.equal(await page.locator('#cloud-logout').isVisible(), true);
     assert.equal(await page.locator('#judge').isDisabled(), true);
@@ -152,15 +159,26 @@ async function run() {
     assert.equal(await hintButton.isEnabled(), true);
     await hintButton.click();
     await page.waitForFunction(() => document.querySelector('#timed-hint').textContent.includes('마지막 숫자'));
+    assert.equal(await page.locator('#timed-hint-syntax').innerText(), 'for i in range(1, n + 1):');
     assert.equal(countHints(), 1);
     assert.equal(await hintButton.isDisabled(), true);
+    await questionInput.fill(hintQuestion);
     await advance(19_000);
     assert.equal(await hintButton.isDisabled(), true);
     await advance(21_250);
     assert.equal(countHints(), 1, 'Cooldown completion must not request another hint.');
     await hintButton.click();
-    await page.waitForFunction(() => document.querySelector('#timed-hint-caption').textContent === '기본 한 줄 힌트');
+    await page.waitForFunction(() => document.querySelector('#timed-hint-caption').textContent === 'AI 질문 답변');
+    assert.equal(await page.locator('#timed-hint').innerText(), hintReply);
+    assert.equal(await page.locator('#timed-hint-syntax').innerText(), 'values = [0] * n');
     assert.equal(countHints(), 2);
+    await question(2).click();
+    assert.equal(await questionInput.inputValue(), '');
+    await question(1).click();
+    await advance(21_250);
+    await hintButton.click();
+    await page.waitForFunction(() => document.querySelector('#timed-hint-caption').textContent === '기본 한 줄 힌트');
+    assert.equal(countHints(), 3);
     await page.reload();
     await page.locator('#timed-end').waitFor();
     await focusDialog.waitFor();
@@ -185,7 +203,7 @@ async function run() {
     assert.equal(await page.locator('#timed-clock').innerText(), '00:00:00');
     assert.equal(await page.locator('#judge').isDisabled(), true);
     assert.equal(await hintButton.isDisabled(), true);
-    assert.equal(countHints(), 2);
+    assert.equal(countHints(), 3);
     const download = page.waitForEvent('download');
     await page.locator('#timed-download').click();
     const report = JSON.parse(await fs.readFile(await (await download).path(), 'utf8'));
@@ -225,7 +243,7 @@ async function run() {
     assert.equal(await page.locator('#timed-panel').isVisible(), false);
     assert.equal((await colors(page.locator('html')))[0], 'rgb(13, 18, 28)');
     assert.deepEqual(browserErrors, []);
-    console.log('Browser login, fullscreen and restore, exam navigation, manual hints, scoring, expiry, submission, review, download, and ordinary practice passed.');
+    console.log('Browser exam navigation, manual hints with syntax and optional questions, cooldown, scoring, expiry, submission, review, download, and ordinary practice passed.');
   } finally {
     await browser.close();
     await new Promise(resolve => server.close(resolve));
