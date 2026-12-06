@@ -65,6 +65,8 @@ test('answers the optional question and supplies a server-authored syntax exampl
       assert.equal(context.language,'java');
       assert.deepEqual(request.text.format.schema.required, ['id','reply','syntaxKey']);
       assert.ok(request.text.format.schema.properties.syntaxKey.enum.includes('array'));
+      assert.equal(context.syntax_examples.inclusive_loop, 'for (int i = 1; i <= n; ++i) { ... }');
+      assert.equal(context.syntax_examples.array, 'int[] values = new int[n];');
       return completion('0', {reply, syntaxKey:'array'});
     }});
   assert.equal(hint.source, 'openai');

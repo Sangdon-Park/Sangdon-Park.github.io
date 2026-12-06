@@ -148,6 +148,7 @@ export const timedProblemIds = Object.freeze(Object.keys(topics));
 
 export const syntaxExamples = {
   loop: {python:'for i in range(n):', c:'for (int i = 0; i < n; ++i) { ... }', java:'for (int i = 0; i < n; ++i) { ... }'},
+  inclusive_loop: {python:'for i in range(1, n + 1):', c:'for (int i = 1; i <= n; ++i) { ... }', java:'for (int i = 1; i <= n; ++i) { ... }'},
   while: {python:'while condition:', c:'while (condition) { ... }', java:'while (condition) { ... }'},
   condition: {python:'if condition:', c:'if (condition) { ... }', java:'if (condition) { ... }'},
   array: {python:'values = [0] * n', c:'int values[MAX_N] = {0};', java:'int[] values = new int[n];'},
