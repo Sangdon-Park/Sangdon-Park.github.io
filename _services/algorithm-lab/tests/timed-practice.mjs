@@ -49,20 +49,22 @@ test('a typed question uses Luna Fast without reference answers or identifying f
 });
 
 test('each topic cycles through three bounded basic hints per language without calling OpenAI', async () => {
+  const noProvider = async () => assert.fail('A basic hint must not use OpenAI.');
   for (const problem of timedProblemIds) {
     for (const language of ['python','c','java']) {
       for (const [previous, id] of [[null, 0], ['0', 1], ['1', 2], ['2', 0]]) {
-        const hint = await chooseTimedHint({input: {...input, problem, language, previous}, env,
-          fetcher: async () => assert.fail('A basic hint must not use OpenAI.')});
+        const hint = await chooseTimedHint({input: {...input, problem, language, previous}, env, fetcher: noProvider});
         assert.equal(hint.source, 'basic');
         assert.equal(hint.hintId, id);
         assert.ok(hint.hint.length > 0 && hint.hint.length <= 160, problem);
         assert.ok(hint.syntax.length > 0 && hint.syntax.length <= 120, problem);
       }
+      const first = await chooseTimedHint({input: {...input, problem, language, execution: 'starter', previous: '1'},
+        env, fetcher: noProvider});
+      assert.equal(first.hintId, 0, problem + ' / ' + language);
     }
   }
-  const error = await chooseTimedHint({input: {...input, execution: 'error'}, env,
-    fetcher: async () => assert.fail('An authored error hint must not use OpenAI.')});
+  const error = await chooseTimedHint({input: {...input, execution: 'error'}, env, fetcher: noProvider});
   assert.equal(error.hintId, 3);
   assert.equal(error.syntax, 'if condition:');
 });
@@ -226,10 +228,15 @@ test('40 active students have independent hints, two tabs share the same server 
   assert.equal(usage, 0);
 
   const clicked = {...input, trigger: 'click'};
-  const basic = {problem: input.problem, language: input.language, trigger: 'click', question: '  \t  '};
+  const basic = {problem: 'F11-03', language: 'python', trigger: 'click', execution: 'starter', previous: 1, question: '  \t  '};
   const responses = await Promise.all([...tokens, tokens[0]].map(async (token, i) =>
     (await request(token, 'hint', i % 2 === 0 ? basic : {...typed, trigger: 'click'})).json()));
   assert.equal(responses.filter(result => result.source === 'basic').length, 20);
+  for (const hint of responses.filter(result => result.source === 'basic')) {
+    assert.equal(hint.hintId, 0);
+    assert.match(hint.hint, /current는 현재 비용.*새 비용이 8/);
+    assert.equal(hint.syntax, 'if candidate <= current:\n    return 1');
+  }
   assert.equal(responses.filter(result => result.source === 'openai' && result.answeredQuestion).length, 20);
   assert.equal(responses.filter(result => result.state === 'wait').length, 1);
   assert.equal((await (await request(tokens[0], 'hint', {...typed, trigger: 'click'})).json()).state, 'wait');

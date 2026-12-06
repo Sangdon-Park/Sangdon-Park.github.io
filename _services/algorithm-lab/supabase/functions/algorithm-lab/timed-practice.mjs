@@ -21,7 +21,7 @@ function checkInput(body, fail) {
   if (!problemIds.has(body.problem) || !languages.has(body.language)) {
     fail(400, '문제와 작성 언어를 확인하세요.');
   }
-  const execution = ['none', 'error', 'partial'].includes(body.execution) ? body.execution : 'none';
+  const execution = ['starter', 'none', 'error', 'partial'].includes(body.execution) ? body.execution : 'none';
   const line = Number.isInteger(body.line) && body.line > 0 && body.line <= 2_000 ? body.line : null;
   const previous = Number.isInteger(body.previous) && body.previous >= 0 && body.previous <= 3
     ? String(body.previous) : null;
@@ -38,7 +38,8 @@ function checkInput(body, fail) {
 export async function chooseTimedHint({input, env, fetcher = fetch, enabled = true}) {
   const {task, options} = hintChoices(input);
   const ids = Object.keys(options);
-  const fallback = input.execution === 'error' ? ids.at(-1) : ids[(ids.indexOf(input.previous) + 1) % ids.length];
+  const previousIndex = input.execution === 'starter' ? -1 : ids.indexOf(input.previous);
+  const fallback = input.execution === 'error' ? ids.at(-1) : ids[(previousIndex + 1) % ids.length];
   const answer = (id, source) => ({...options[id], hintId: Number(id), source});
   const basic = answer(fallback, 'basic');
   const {code, language, execution, line, previous, question} = input;

@@ -33,6 +33,7 @@ const server = http.createServer(async (request, response) => {
 
 async function run() {
   const {timedHintBank} = await import('../supabase/functions/algorithm-lab/timed-hints.mjs');
+  const {chooseTimedHint} = await import('../supabase/functions/algorithm-lab/timed-practice.mjs');
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const base = process.env.ALGOLAB_TIMED_QA_BASE || 'http://127.0.0.1:' + server.address().port;
   const browser = await chromium.launch({headless: true, executablePath: chrome});
@@ -40,12 +41,14 @@ async function run() {
   const page = await context.newPage();
   const browserErrors = [];
   const actions = [];
+  const hintRequests = [];
   let now = Date.parse('2026-12-07T10:00:00+09:00');
   let started, finished, next, attempt, answerAttempt;
   let rejectFirstFreshStart = true;
-  let releaseBasic, releaseQuestion;
+  let releaseBasic, releaseQuestion, releaseStarter;
   const basicResponse = new Promise(resolve => { releaseBasic = resolve; });
   const questionResponse = new Promise(resolve => { releaseQuestion = resolve; });
+  const starterResponse = new Promise(resolve => { releaseStarter = resolve; });
   const iso = time => time == null ? null : new Date(time).toISOString();
   const makeState = (state = !started ? 'ready' : finished ? 'complete' : 'active') => ({
     state, serverNow: iso(now), attempt, answerAttempt, startedAt: iso(started), finishedAt: iso(finished), nextHintAt: iso(next),
@@ -87,16 +90,17 @@ async function run() {
         finished = now;
       }
       if (body.action === 'timed-practice-hint') {
+        hintRequests.push(body);
         assert.equal(body.attempt, attempt);
         assert.equal(body.answerAttempt, answerAttempt);
         assert.equal(body.trigger, 'click');
-        assert.equal(body.problem, 'F06-01-v3');
-        assert.equal(body.language, 'python');
         assert.doesNotMatch(JSON.stringify(body), /학번|로컬검증|00000000/);
         assert.ok(now >= next && !finished);
         next = now + 20_000;
-        const count = actions.filter(action => action === 'timed-practice-hint').length;
+        const count = hintRequests.length;
         if (count === 2) {
+          assert.equal(body.problem, 'F06-01-v3');
+          assert.equal(body.language, 'python');
           assert.equal(body.question, hintQuestion);
           assert.equal(body.code, answer);
           await questionResponse;
@@ -106,10 +110,12 @@ async function run() {
         assert.equal(body.question, undefined);
         assert.equal(body.code, undefined);
         if (count === 1) await basicResponse;
-        const hintId = count === 1 ? 0 : 1;
-        const tip = timedHintBank.problems[body.problem][hintId];
-        return route.fulfill({json: {...makeState('claimed'), hintId, source:'basic',
-          hint:tip.hint, syntax:tip.syntax.python}});
+        if (count === 4) await starterResponse;
+        const hint = await chooseTimedHint({
+          input: {...body, previous: body.previous === undefined ? null : String(body.previous)},
+          env: () => assert.fail('A basic hint must not read OpenAI settings.'),
+        });
+        return route.fulfill({json: {...makeState('claimed'), ...hint}});
       }
       return route.fulfill({json: {...makeState(),
         ...(body.includeHintBank ? {hintBank: timedHintBank} : {})}});
@@ -128,7 +134,7 @@ async function run() {
       now += ms;
       await page.clock.fastForward(ms);
     };
-    const countHints = () => actions.filter(action => action === 'timed-practice-hint').length;
+    const countHints = () => hintRequests.length;
     const fullscreen = () => page.waitForFunction(() => document.fullscreenElement === document.documentElement);
     const focusDialog = page.locator('#timed-focus-dialog[open]');
     const returnToFullscreen = async () => {
@@ -255,7 +261,7 @@ async function run() {
     assert.equal(await hintButton.innerText(), '한 줄 힌트 받기');
     await hintButton.click();
     await page.waitForFunction(() => timed.hintRequest?.preview?.hintId === 0);
-    assert.match(await page.locator('#timed-hint').innerText(), /반복문 밖에서 0으로 준비/);
+    assert.match(await page.locator('#timed-hint').innerText(), /total을 0으로 시작/);
     assert.equal(await page.locator('#timed-hint-syntax').innerText(), 'total = 0');
     releaseBasic();
     await page.waitForFunction(() => !timed.hintRequest);
@@ -269,7 +275,7 @@ async function run() {
     assert.equal(countHints(), 1, 'Cooldown completion must not request another hint.');
     await hintButton.click();
     assert.equal(await page.locator('#timed-hint-next').innerText(), 'AI가 답변을 준비하고 있습니다.');
-    assert.match(await page.locator('#timed-hint').innerText(), /반복문 밖에서 0으로 준비/);
+    assert.match(await page.locator('#timed-hint').innerText(), /total을 0으로 시작/);
     releaseQuestion();
     await page.waitForFunction(() => document.querySelector('#timed-hint-caption').textContent === 'AI 질문 답변');
     assert.equal(await page.locator('#timed-hint').innerText(), hintReply);
@@ -284,6 +290,45 @@ async function run() {
     assert.equal(await page.locator('#timed-hint-caption').innerText(), '기본 한 줄 힌트');
     assert.equal(await page.locator('#timed-hint-syntax').innerText(), 'for i in range(1, n + 1):');
     assert.equal(countHints(), 3);
+
+    await question(15).click();
+    assert.equal(await questionInput.inputValue(), '');
+    assert.equal(await page.evaluate(() => getCode() === starter(problems[index])), true);
+    await advance(21_250);
+    await hintButton.click();
+    await page.waitForFunction(() => timed.hintRequest?.preview?.hintId === 0);
+    assert.match(await page.locator('#timed-hint').innerText(), /current는 현재 비용.*새 비용이 8/);
+    assert.equal(await page.locator('#timed-hint-syntax').textContent(), 'if candidate <= current:\n    return 1');
+    releaseStarter();
+    await page.waitForFunction(() => !timed.hintRequest);
+    assert.equal(hintRequests.at(-1).execution, 'starter');
+    await page.evaluate(() => editor.setValue(
+      'def accept_move(current, candidate, temp, u):\n    if candidate <= current:\n        return 1\n'));
+    await advance(21_250);
+    await hintButton.click();
+    await page.waitForFunction(() => !timed.hintRequest);
+    assert.equal(hintRequests.at(-1).execution, 'none');
+    assert.match(await page.locator('#timed-hint').innerText(), /온도가 0인 경우/);
+
+    await page.evaluate(() => editor.setValue('  \n'));
+    for (const lang of ['python', 'c', 'java']) {
+      if (lang !== 'python') {
+        await page.locator('#language').selectOption(lang);
+        assert.equal(await page.evaluate(() => getCode() === starter(problems[index])), true);
+      }
+      await advance(21_250);
+      await hintButton.click();
+      await page.waitForFunction(() => !timed.hintRequest);
+      const {problem, language, execution, previous} = hintRequests.at(-1);
+      assert.deepEqual([problem, language, execution], ['F11-03', lang, 'starter']);
+      if (lang === 'python') assert.equal(previous, 1);
+      assert.match(await page.locator('#timed-hint').innerText(), /새 비용이 8/);
+      assert.equal(await page.locator('#timed-hint-syntax').textContent(), lang === 'python'
+        ? 'if candidate <= current:\n    return 1' : 'if (candidate <= current) return 1;');
+    }
+    assert.equal(countHints(), 8);
+    await page.locator('#language').selectOption('python');
+    await question(1).click();
     await page.evaluate(() => {
       const cache = JSON.parse(localStorage.getItem(timedCacheKey()));
       cache.run.deadlineAt = new Date(Date.now() - 1000).toISOString();
@@ -361,7 +406,7 @@ async function run() {
     assert.equal(await page.locator('#timed-clock').count(), 0);
     assert.equal(await page.locator('#judge').isDisabled(), true);
     assert.equal(await hintButton.isDisabled(), true);
-    assert.equal(countHints(), 3);
+    assert.equal(countHints(), 8);
     const download = page.waitForEvent('download');
     await page.locator('#timed-download').click();
     const report = JSON.parse(await fs.readFile(await (await download).path(), 'utf8'));
@@ -460,7 +505,7 @@ async function run() {
     assert.equal(await page.locator('#timed-panel').isVisible(), false);
     assert.equal((await colors(page.locator('html')))[0], 'rgb(13, 18, 28)');
     assert.deepEqual(browserErrors, []);
-    console.log('Browser fullscreen, carry and fresh restarts, legacy submissions, immutable scores and exports passed.');
+    console.log('Browser starter hints (Python, C, Java), fullscreen, restarts, scores and exports passed.');
   } finally {
     await browser.close();
     await new Promise(resolve => server.close(resolve));

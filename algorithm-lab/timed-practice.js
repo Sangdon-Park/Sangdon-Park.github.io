@@ -261,8 +261,7 @@ function timedGradeText(passed, total) {
   return passed + '/' + total + '개 통과 · ' + timedPoints(passed / total) + '점 / 100점';
 }
 
-function timedHasAnswer(p, lang) {
-  const code = saved.answers[timedAnswerKey(p.id, lang)];
+function timedHasAnswer(p, lang, code = saved.answers[timedAnswerKey(p.id, lang)]) {
   return typeof code === 'string' && code.trim() !== '' && code.trim() !== starter(p, lang).trim();
 }
 
@@ -497,6 +496,7 @@ function timedToggleReview() {
 }
 
 function timedEvidence(p, code) {
+  if (!timedHasAnswer(p, language, code)) return {execution: 'starter', line: null};
   if (lastHintRun?.pid !== p.id || lastHintRun.language !== language || lastHintRun.code !== code) {
     return {execution: 'none', line: null};
   }
@@ -512,7 +512,7 @@ function timedEvidence(p, code) {
 function timedBasicHint(problem, execution, previous) {
   const hints = timed.hintBank?.problems[problem];
   if (!hints?.length) return null;
-  const next = Number.isInteger(previous) && previous >= 0 && previous < hints.length
+  const next = execution !== 'starter' && Number.isInteger(previous) && previous >= 0 && previous < hints.length
     ? (previous + 1) % hints.length : 0;
   const hintId = execution === 'error' ? hints.length : next;
   const tip = hintId === hints.length ? timed.hintBank.error : hints[hintId];
