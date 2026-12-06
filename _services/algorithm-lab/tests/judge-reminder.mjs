@@ -6,7 +6,7 @@ const element = id => {
   if (!elements.has(id)) elements.set(id, {open:false, showModal(){this.open=true;}, close(){this.open=false;}, listeners:{}, addEventListener(name,fn){this.listeners[name]=fn;}});
   return elements.get(id);
 };
-const ctx = vm.createContext({document:{getElementById:element},problems:[{id:'P01'},{id:'P02'}],index:0,cloud:{session:{student:{id:'one'}}},saved:{},language:'python',busy:false,ready:true,code:'starter',getCode:()=>ctx.code,starter:()=> 'starter',answerKey:id=>ctx.language==='python'?id:ctx.language+':'+id,persist(){},show:i=>{ctx.index=i;},run:mode=>{ctx.ran=mode;}});
+const ctx = vm.createContext({timedMode:false,document:{getElementById:element},problems:[{id:'P01'},{id:'P02'}],index:0,cloud:{session:{student:{id:'one'}}},saved:{},language:'python',busy:false,ready:true,code:'starter',getCode:()=>ctx.code,starter:()=> 'starter',answerKey:id=>ctx.language==='python'?id:ctx.language+':'+id,persist(){},show:i=>{ctx.index=i;},run:mode=>{ctx.ran=mode;}});
 vm.runInContext(fs.readFileSync(new URL('../../../algorithm-lab/judge-reminder.js',import.meta.url),'utf8'),ctx);
 const needs=()=>vm.runInContext('needsJudgeReminder()',ctx);
 assert.equal(needs(),false);

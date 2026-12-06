@@ -74,7 +74,7 @@ let clock=100000;class Clock extends Date {static now(){return clock;}}
 const storage=new Map(),requests=[];
 function fixture(){
   const elements=Object.fromEntries(['ai-hint','ai-hint-result','ai-hint-history'].map(id=>[id,new Element()]));
-  const ctx=vm.createContext({Date:Clock,AbortController,setTimeout:()=>1,clearTimeout(){},sessionStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)},
+  const ctx=vm.createContext({timedMode:false,Date:Clock,AbortController,setTimeout:()=>1,clearTimeout(){},sessionStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)},
     document:{getElementById:id=>elements[id],createElement:()=>new Element()},busy:false,cloud:{session:{token:'fixture-token',student:{id:'fixture'}}},
     problems:[{id:'P01',title:'Find',statement:'Task',solution:'SECRET'},{id:'P02',title:'Other',statement:'Other task'}],index:0,language:'python',UI_LOCALE:'en',
     C_PROBLEMS:{P01:{statement:'C task'}},T:x=>x,controls:()=>vm.runInContext('aiHintControls()',ctx),getCode:()=>ctx.source,source:'original',job:{pid:'P01',language:'python',code:'original'},

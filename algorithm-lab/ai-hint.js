@@ -26,6 +26,7 @@ function aiHintWait() {
   return Number.isFinite(until) ? Math.max(0, Math.ceil((until - Date.now()) / 1000)) : 0;
 }
 function aiHintControls() {
+  if (timedMode) return;
   const button = document.getElementById('ai-hint'), count = aiHintContext().count, wait = aiHintWait();
   button.disabled = hintPending || busy || !cloud.session || cloud.expired || wait > 0 || count >= 100;
   button.textContent = hintPending ? T('AI 힌트 요청 중…') : wait ? T('다음 힌트까지') + ' ' + (wait >= 60 ? Math.ceil(wait / 60) + T('분') : wait + T('초')) : count ? T('다음 AI 힌트 받기') : T('AI 힌트 받기');
@@ -46,6 +47,7 @@ function renderAIHints() {
   aiHintControls();
 }
 function resetAIHint() {
+  if (timedMode) return;
   hintVersion++;
   hintController?.abort(); hintController = null; hintPending = false;
   const output = document.getElementById('ai-hint-result');
@@ -64,6 +66,7 @@ function rememberHintRun(report) {
   lastHintRun = {pid:job.pid, language:job.language, code:job.code, execution};
 }
 async function requestAIHint() {
+  if (timedMode) return;
   if (hintPending || busy || !cloud.session || cloud.expired || !problems[index] || aiHintWait() || aiHintContext().count >= 100) return;
   const p = problems[index], code = getCode(), version = ++hintVersion, key = aiHintContextKey();
   const account = cloud.session.student.id, lang = language, context = aiHintContext();

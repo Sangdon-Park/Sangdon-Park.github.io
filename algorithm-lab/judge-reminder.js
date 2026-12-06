@@ -1,7 +1,7 @@
 let pendingPracticeMove = null;
 function needsJudgeReminder() {
   const p = problems[index];
-  if (!p || !cloud.session || cloud.expired) return false;
+  if (timedMode || !p || !cloud.session || cloud.expired) return false;
   const code = getCode(), key = answerKey(p.id);
   return !!code.trim() && code.trim() !== starter(p).trim()
     && saved.judged?.[key] !== code && saved.passed?.[key]?.code !== code;

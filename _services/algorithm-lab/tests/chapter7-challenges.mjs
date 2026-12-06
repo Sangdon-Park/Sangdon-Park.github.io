@@ -8,11 +8,11 @@ const read=file=>fs.readFileSync(path.join(lab,file),'utf8');
 const bank=JSON.parse(read('challenge-problems.json'));
 const all=['problems','chapter-02','exercise-problems','final-problems','challenge-problems'].flatMap(f=>JSON.parse(read(f+'.json')));
 assert.equal(new Set(all.map(p=>p.id)).size,all.length);
-const ctx=vm.createContext({localStorage:{getItem:()=>null},T:x=>x,UI_LOCALE:'ko',document:{querySelectorAll:()=>[]}});
+const ctx=vm.createContext({timedMode:false,localStorage:{getItem:()=>null},T:x=>x,UI_LOCALE:'ko',document:{querySelectorAll:()=>[]}});
 for(const file of ['problem-catalog.js','final-exam-contracts.js','custom-inputs.js','custom-c-harness.js','java-problems.js','java-hint-references.js','c-problems.js','chapter-seven.js','hint-guides.js','hint-references.js','practice-hints.js','examples.js'])vm.runInContext(read(file),ctx);
 vm.runInContext(read('app.js').split('function persist()')[0],ctx);ctx.bank=all;vm.runInContext('problems=bank',ctx);
 assert.deepEqual(Array.from(vm.runInContext('orderedChapter(7)',ctx),p=>p.id),['F07-02','F07-03','F07-04','F07-05','F07-06','F07-07']);
-assert.equal(all.filter(p=>p.finalExam&&!vm.runInContext(`LAB_RETIRED[${JSON.stringify(p.id)}]`,ctx)).length,21);
+assert.equal(all.filter(p=>p.finalExam&&!vm.runInContext(`LAB_RETIRED[${JSON.stringify(p.id)}]`,ctx)).length,15);
 let examples=0;
 for(const p of bank){
   ctx.p=p;vm.runInContext('C_PROBLEMS[p.id]=p.c',ctx);

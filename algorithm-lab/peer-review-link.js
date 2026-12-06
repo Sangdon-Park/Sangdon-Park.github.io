@@ -1,4 +1,5 @@
 (()=>{
+ if(timedMode)return;
  const button=document.createElement('button');button.id='cloud-peer-review';button.type='button';button.textContent=UI_EN?'Anonymous pair code review':UI_ES?'Revisión anónima en pareja':'익명 짝 코드 리뷰';
  $('cloud-login').after(button);
  const sync=()=>{button.disabled=busy;};

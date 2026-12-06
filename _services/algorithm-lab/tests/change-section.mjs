@@ -30,7 +30,7 @@ const element=id=>{
   return elements.get(id);
 };
 const storage=new Map();
-const ctx=vm.createContext({$,document:{getElementById:element},URLSearchParams,location:{search:''},localStorage:{setItem:(k,v)=>storage.set(k,v)},setInterval(){},window:{addEventListener(){}},T:x=>x,busy:false});
+const ctx=vm.createContext({timedMode:false,$,document:{getElementById:element},URLSearchParams,location:{search:''},localStorage:{setItem:(k,v)=>storage.set(k,v)},setInterval(){},window:{addEventListener(){}},T:x=>x,busy:false});
 function $(id){return element(id);}
 vm.runInContext(fs.readFileSync(new URL('../../../algorithm-lab/cloud.js',import.meta.url),'utf8'),ctx);
 vm.runInContext(`cloud.session={token:'token',student:{id:'own-student',section:'01',name:'학생'}};cloud.queue=[{action:'submit',body:{code:'unsent'}}];initCloudUI();labRequest=async(action,body)=>{if(action!=='change-section')throw Error('Unexpected request');return {student:{id:'own-student',section:body.section,name:'학생'}};};`,ctx);

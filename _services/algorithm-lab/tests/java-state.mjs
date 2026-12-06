@@ -9,7 +9,7 @@ for(const problem of Object.keys(TOTALS)){
 }
 assert.throws(()=>draft({problem:'P01',language:'javascript',code:''}));
 const sent=[],element={textContent:'',classList:{toggle(){}}};let supported=false;
-const ctx=vm.createContext({Set,Date,JSON,AbortSignal,T:x=>x,document:{getElementById:()=>element},localStorage:{setItem(){}},fetch:async(url,options)=>{
+const ctx=vm.createContext({timedMode:false,Set,Date,JSON,AbortSignal,T:x=>x,document:{getElementById:()=>element},localStorage:{setItem(){}},fetch:async(url,options)=>{
   const b=JSON.parse(options.body);
   if(b.action==='state')return {ok:true,json:async()=>({problemTotals:TOTALS,languages:supported?['python','c','java']:['python','c']})};
   sent.push(b.language);return {ok:true,json:async()=>({ok:true})};

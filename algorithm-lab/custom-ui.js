@@ -22,7 +22,7 @@ function renderCustomInputs(p){
 }
 function customArgsFromUI(p){return readCustomArgs(p,[...document.querySelectorAll('#custom-fields input,#custom-fields textarea')].map(el=>el.value));}
 function customControls(){
-  const blocked=busy||!cloud.session||cloud.expired;
+  const blocked=busy||!cloud.session||cloud.expired||(timedMode&&!timedIsActive());
   document.getElementById('custom-run').disabled=!ready||blocked;
   document.getElementById('custom-example').disabled=blocked;
   document.querySelectorAll('#custom-fields input,#custom-fields textarea').forEach(el=>el.disabled=blocked);

@@ -1,0 +1,148 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const http = require('node:http');
+const path = require('node:path');
+const {chromium} = require('playwright');
+
+const root = path.resolve(__dirname, '../../..');
+const chrome = process.env.ALGOLAB_CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const types = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json'};
+const student = {id: 'timed-qa-only', section: '01', student_no: '00000000', name: '로컬검증'};
+const normalKey = 'dju-algorithm-lab-v1:account:' + student.id;
+const localClassroom = 'https://tltrbkttwzvwghaplurl.supabase.co/functions/v1/algorithm-lab';
+const marks = [
+  ['6', '6-1', '6-2', '6-3'], ['7', '7-1', '7-2', '7-3'], ['8', '8-1', '8-2', '8-3'],
+  ['9', '9-1', '9-2', '9-3'], ['10', '10-1', '10-2', '10-3'],
+];
+const answer = 'def sum_to_n(n):\n    return n * (n + 1) // 2';
+
+const server = http.createServer(async (request, response) => {
+  const url = new URL(request.url, 'http://127.0.0.1');
+  const pathname = decodeURIComponent(url.pathname);
+  const filename = path.resolve(root, '.' + pathname + (pathname.endsWith('/') ? 'index.html' : ''));
+  if (!filename.startsWith(root + path.sep)) return response.writeHead(403).end();
+  try {
+    response.writeHead(200, {'Content-Type': (types[path.extname(filename)] || 'application/octet-stream') + '; charset=utf-8'});
+    response.end(await fs.readFile(filename));
+  } catch {
+    if (!response.headersSent) response.writeHead(404);
+    response.end();
+  }
+});
+
+async function run() {
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const base = process.env.ALGOLAB_TIMED_QA_BASE || 'http://127.0.0.1:' + server.address().port;
+  const browser = await chromium.launch({headless: true, executablePath: chrome});
+  const context = await browser.newContext({viewport: {width: 1240, height: 900}, acceptDownloads: true});
+  const page = await context.newPage();
+  const browserErrors = [];
+  const actions = [];
+  let now = Date.parse('2026-12-07T10:00:00+09:00');
+  let started, deadline, finished, next;
+  const iso = time => time == null ? null : new Date(time).toISOString();
+  const makeState = (state) => ({state, serverNow: iso(now), startedAt: iso(started),
+    deadlineAt: iso(deadline), finishedAt: iso(finished), nextHintAt: iso(next)});
+  page.on('pageerror', error => browserErrors.push(error.message));
+  try {
+    await context.route(localClassroom, async route => {
+      const body = route.request().postDataJSON();
+      actions.push(body.action);
+      if (body.action === 'enter' || body.action === 'state') {
+        return route.fulfill({json: {token: 'browser-test', student, drafts: [], passed: [], problemTotals: {}}});
+      }
+      if (body.action === 'timed-practice-start' && !started) {
+        started = now;
+        deadline = now + 7_200_000;
+        next = now + 20_000;
+      }
+      if (body.action === 'timed-practice-finish') finished = now;
+      if (body.action === 'timed-practice-hint') {
+        assert.equal(body.problem, 'F06-01-v3');
+        assert.equal(body.language, 'python');
+        assert.doesNotMatch(JSON.stringify(body), /학번|로컬검증|00000000/);
+        assert.ok(now >= next && now < deadline);
+        next = now + 20_000;
+        const count = actions.filter(action => action === 'timed-practice-hint').length;
+        return route.fulfill({json: {...makeState('claimed'), hintId: 0,
+          source: count === 1 ? 'openai' : 'basic', hint: '마지막 숫자도 계산에 들어가는지 보세요.'}});
+      }
+      return route.fulfill({json: makeState(!started ? 'ready' : finished || now >= deadline ? 'complete' : 'active')});
+    });
+    await context.route('**/js/site-analytics.js*', route => route.fulfill({contentType: 'text/javascript', body: ''}));
+    if (!process.env.ALGOLAB_REAL_WORKER) {
+      await context.route(/\/algorithm-lab\/worker\.js\?/, route => route.fulfill({contentType: 'text/javascript', body:
+        'postMessage({type:"ready"}); onmessage=({data})=>postMessage({type:"result",token:data.token,report:{passed:data.cases.length,total:data.cases.length,rows:[]}});'}));
+    }
+    await page.clock.install({time: new Date(now)});
+    const advance = async ms => {
+      now += ms;
+      await page.clock.fastForward(ms);
+    };
+    const countHints = () => actions.filter(action => action === 'timed-practice-hint').length;
+
+    await page.goto(base + '/algorithm-lab/?mode=timed');
+    await page.locator('#account-dialog[open]').waitFor();
+    await page.locator('#account-number').fill(student.student_no);
+    await page.locator('#account-name').fill(student.name);
+    await page.locator('#account-submit').click();
+    await page.locator('#timed-start:enabled').waitFor();
+    assert.equal(await page.locator('#title').innerText(), '1부터 n까지의 합');
+    assert.equal(await page.locator('#judge').isDisabled(), true);
+    assert.equal(await page.locator('.ai-hint-panel').isVisible(), false);
+    await page.evaluate(([key]) => localStorage.setItem(key, 'normal-draft-sentinel'), [normalKey]);
+    for (const [chapter, ...ids] of marks) {
+      await page.locator('#chapter').selectOption(chapter);
+      assert.deepEqual(await page.locator('#problems .problem-id').allTextContents(), ids);
+    }
+    await page.locator('#chapter').selectOption('6');
+    await page.locator('#timed-start').click();
+    await page.locator('#timed-end').waitFor();
+    assert.equal(countHints(), 0);
+    await page.evaluate(code => editor.setValue(code), answer);
+    await advance(19_000);
+    assert.equal(countHints(), 0);
+    await advance(1_250);
+    await page.waitForFunction(() => document.querySelector('#timed-hint').textContent.includes('마지막 숫자'));
+    assert.equal(countHints(), 1);
+    await advance(20_250);
+    await page.waitForFunction(() => document.querySelector('#timed-hint-caption').textContent === '기본 한 줄 힌트');
+    assert.equal(countHints(), 2);
+    await page.reload();
+    await page.locator('#timed-end').waitFor();
+    assert.equal(await page.evaluate(() => getCode()), answer);
+    assert.notEqual(await page.locator('#timed-clock').innerText(), '02:00:00');
+    await page.locator('#judge:enabled').waitFor({timeout: 180_000});
+    await page.locator('#judge').click();
+    await page.waitForFunction(() => document.querySelector('#timed-solved').textContent === '1 / 15 해결');
+    await page.setViewportSize({width: 390, height: 844});
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2));
+    await advance(7_200_000);
+    await page.locator('#timed-download').waitFor();
+    assert.equal(await page.locator('#timed-clock').innerText(), '00:00:00');
+    assert.equal(await page.locator('#judge').isDisabled(), true);
+    assert.equal(countHints(), 2);
+    const download = page.waitForEvent('download');
+    await page.locator('#timed-download').click();
+    const report = JSON.parse(await fs.readFile(await (await download).path(), 'utf8'));
+    assert.equal(report.total, 15);
+    assert.equal(report.solved, 1);
+    assert.equal(report.answers[0].answers.python.code, answer);
+    assert.equal(await page.evaluate(key => localStorage.getItem(key), normalKey), 'normal-draft-sentinel');
+    assert.ok(!actions.some(action => ['submit', 'draft', 'ai-hint'].includes(action)));
+
+    await page.goto(base + '/algorithm-lab/?chapter=6');
+    await page.waitForFunction(() => document.querySelectorAll('#problems .problem-id').length === 3);
+    assert.deepEqual(await page.locator('#problems .problem-id').allTextContents(), ['6-2', '6-3', '6-4']);
+    assert.equal(await page.locator('#timed-panel').isVisible(), false);
+    assert.deepEqual(browserErrors, []);
+    console.log('Browser login, 15 tasks, 20-second cadence, reload, scoring, expiry, download, and original practice passed.');
+  } finally {
+    await browser.close();
+    await new Promise(resolve => server.close(resolve));
+  }
+}
+run().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

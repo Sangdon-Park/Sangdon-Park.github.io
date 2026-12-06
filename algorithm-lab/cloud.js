@@ -8,7 +8,7 @@ async function labRequest(action,body={},token=cloud.session?.token,options={}){
 function queueKey(){return 'dju-algolab-outbox:'+cloud.session.student.id;}
 function saveQueue(){if(cloud.resetting)return false;try{localStorage.setItem(queueKey(),JSON.stringify(cloud.queue));return true;}catch{cloudStatus(T('저장 공간 부족 · 답안 파일을 내려받아 보관하세요.'),true);return false;}}
 function enqueue(action,body,send=true){
-  if(!cloud.session||cloud.resetting)return;
+  if(timedMode||!cloud.session||cloud.resetting)return;
   if(action==='draft')cloud.queue=cloud.queue.filter(item=>!(item.action==='draft'&&item.body.problem===body.problem&&item.body.language===body.language));
   cloud.queue.push({action,body});if(saveQueue()&&send)flushCloud();
 }
@@ -29,9 +29,9 @@ async function flushCloud(){
   }catch(error){cloudStatus(error.status===401?T('연결이 만료되었습니다. 실습 시작 버튼을 눌러주세요.'):T('연결 대기 · 이 브라우저에 보관 중 / 자동 재시도'),true);}
   finally{cloud.flushing=false;}
 }
-function cloudDraft(problem,language,code){if(!cloud.session||cloud.resetting)return;enqueue('draft',{problem,language,code},false);clearTimeout(cloud.draftTimer);cloud.draftTimer=setTimeout(flushCloud,1200);}
+function cloudDraft(problem,language,code){if(timedMode||!cloud.session||cloud.resetting)return;enqueue('draft',{problem,language,code},false);clearTimeout(cloud.draftTimer);cloud.draftTimer=setTimeout(flushCloud,1200);}
 function cloudAttempt(job,report){
-  if(!cloud.session||job.mode!=='judge'||job.recorded)return;job.recorded=true;
+  if(timedMode||!cloud.session||job.mode!=='judge'||job.recorded)return;job.recorded=true;
   clearTimeout(cloud.draftTimer);
   enqueue('submit',{id:crypto.randomUUID(),problem:job.pid,language:job.language,code:job.code,report,source:'browser'});
 }
@@ -39,6 +39,26 @@ function cloudAccount(data){
   if(data.languages)cloud.languages=new Set(data.languages);
   if(data.problemTotals)cloud.supported=new Set(Object.keys(data.problemTotals));
   cloud.expired=false;cloud.session={token:data.token,student:data.student};localStorage.setItem('dju-algolab-session',JSON.stringify(cloud.session));
+  if(timedMode){
+    KEY='dju-algorithm-lab-timed-v1:account:'+data.student.id;
+    let local;
+    try{local=JSON.parse(localStorage.getItem(KEY));}catch{}
+    saved={answers:{},passed:{},...local,student:data.student.student_no+' '+data.student.name};
+    const selected=timedLanguages.includes(saved.language)?saved.language:'python';
+    const changed=language!==selected;
+    language=$('language').value=selected;
+    $('student').value=saved.student;
+    $('student').readOnly=true;
+    $('cloud-login').hidden=true;
+    $('cloud-logout').hidden=false;
+    cloudStatus(data.student.section+'반 · '+data.student.name+' · 실전 연습');
+    timedUseAccount(data.student.id);
+    show(Math.max(0,Math.min(problems.length-1,saved.index||0)));
+    if(changed&&worker)boot();
+    requirePracticeAccount();
+    controls();
+    return;
+  }
   KEY='dju-algorithm-lab-v1:account:'+data.student.id;
   try{cloud.queue=JSON.parse(localStorage.getItem(queueKey())||'[]');}catch{cloud.queue=[];}
   let local;try{local=JSON.parse(localStorage.getItem(KEY));}catch{}
@@ -58,6 +78,10 @@ function cloudAccount(data){
 async function cloudInit(){
   let session;try{session=JSON.parse(localStorage.getItem('dju-algolab-session'));}catch{}
   if(!session)return;
+  if(timedMode){
+    if(session.token&&session.student?.id)cloudAccount(session);
+    return;
+  }
   try{const data=await labRequest('state',{},session.token);cloudAccount({...data,token:session.token});}
   catch(error){
     let local;try{local=JSON.parse(localStorage.getItem('dju-algorithm-lab-v1:account:'+session.student.id));}catch{}
@@ -138,7 +162,7 @@ function initCloudUI(){
     try{const data=await labRequest('history');$('history-list').replaceChildren();for(const item of data.submissions){const row=document.createElement('p');row.textContent=`${item.problem} · ${item.language==='java'?'Java':item.language==='c'?'C':'Python'} · ${item.solved?T('통과'):`${item.passed}/${item.total}`} · ${new Date(item.created_at).toLocaleString(UI_DATE_LOCALE)}${item.source==='legacy'?T(' · 기존 기록 가져옴'):''}`;$('history-list').append(row);}if(!data.submissions.length)$('history-list').textContent=T('아직 제출 기록이 없습니다.');}catch(error){$('history-list').textContent=error.message;}
   };
   $('history-close').onclick=()=>$('history-dialog').close();
-  setInterval(()=>{if(cloud.resetting||!cloud.session||document.hidden)return;flushCloud();labRequest('heartbeat',{problem:problems[index]?.id,language}).catch(()=>{});},30000);
+  setInterval(()=>{if(timedMode||cloud.resetting||!cloud.session||document.hidden)return;flushCloud();labRequest('heartbeat',{problem:problems[index]?.id,language}).catch(()=>{});},30000);
   window.addEventListener('online',flushCloud);
 }
 
@@ -147,5 +171,5 @@ function requirePracticeAccount(){
   document.querySelector('main').inert=locked;
   document.body.classList.toggle('account-required',locked);
   $('account-close').hidden=locked;
-  if(locked&&!$('account-dialog').open){$('account-message').textContent=T('반·학번·이름을 입력하면 답안과 진행 상황을 저장하며 실습할 수 있습니다.');$('account-dialog').showModal();}
+  if(locked&&!$('account-dialog').open){$('account-message').textContent=timedMode?'반·학번·이름으로 실습 계정에 연결하세요.':T('반·학번·이름을 입력하면 답안과 진행 상황을 저장하며 실습할 수 있습니다.');$('account-dialog').showModal();}
 }

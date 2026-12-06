@@ -8,7 +8,7 @@ const read=f=>fs.readFileSync(path.join(lab,f),'utf8');
 const bank=['problems.json','chapter-02.json','exercise-problems.json','final-problems.json'].flatMap(f=>JSON.parse(read(f)));
 const finals=bank.filter(p=>p.finalExam);
 const practice=bank.filter(p=>p.finalExam||p.practiceChallenge);
-const ctx=vm.createContext({bank,localStorage:{getItem:()=>null}});
+const ctx=vm.createContext({timedMode:false,bank,localStorage:{getItem:()=>null}});
 for(const file of ['problem-catalog.js','final-exam-contracts.js','custom-inputs.js','custom-c-harness.js','java-problems.js','examples.js'])vm.runInContext(read(file),ctx);
 vm.runInContext(read('app.js').split('function persist()')[0],ctx);vm.runInContext('problems=bank',ctx);
 assert.equal(finals.length,17);assert.equal(new Set(bank.map(p=>p.id)).size,bank.length);

@@ -1,5 +1,28 @@
 # Algorithm Lab classroom service
 
+## Two-hour timed practice
+
+The student entry is `/algorithm-lab/?mode=timed`. Each account gets one
+two-hour session for the current activity. Practice includes problems 1–3 in
+Chapters 6–10, including the archived 6-1 and 7-1 definitions. Code and test
+results are saved locally per account and can be exported. The browser runs the
+same Python, C, and Java tests as the regular lab. The server stores the start,
+deadline, completion time, and hint usage for the timed session.
+
+Set `ALGOLAB_TIMED_OPENAI_API_KEY` in the project's Edge Function secrets.
+`ALGOLAB_TIMED_OPENAI_MODEL` defaults to `gpt-4.1-mini`. OpenAI receives an excerpt
+of the current code, the problem topic, and a short execution signal to pick an
+authored hint. The API sends one hint per 20 seconds when the editor is open on
+an unsolved answer. The database enforces the interval across tabs. The service
+shows a labeled basic hint when the provider is unavailable.
+
+Apply `supabase/migrations/20261206090000_timed_practice.sql`, deploy the
+`algorithm-lab` Edge Function, and publish the static files. Verify with
+`node --test _services/algorithm-lab/tests/timed-practice.mjs` and
+`node _services/algorithm-lab/tests/timed-practice-browser.cjs`. The browser test
+intercepts the API and uses a fixture for its worker. Provide Playwright through
+`NODE_PATH` and optionally set `ALGOLAB_CHROME` to the Chrome executable.
+
 ## Additional Chapter 7 challenges (2026-11-03)
 
 `algorithm-lab/challenge-problems.json` adds 7-5 bracket completion, 7-6 simple

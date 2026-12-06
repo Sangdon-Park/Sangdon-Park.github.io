@@ -51,7 +51,7 @@ for(const check of currentChecks){
 }
 const store=new Map(),sent=[],status={textContent:'',classList:{toggle(){}}};
 let upgraded=false;
-const ctx=vm.createContext({Date,Set,JSON,console,AbortSignal,T:x=>x,
+const ctx=vm.createContext({timedMode:false,Date,Set,JSON,console,AbortSignal,T:x=>x,
   document:{getElementById:()=>status},
   localStorage:{setItem:(k,v)=>store.set(k,v)},
   fetch:async(url,options)=>{

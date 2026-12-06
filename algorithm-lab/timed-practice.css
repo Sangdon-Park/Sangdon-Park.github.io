@@ -1,0 +1,43 @@
+#timed-panel {
+  position: sticky;
+  top: 0;
+  z-index: 11;
+  padding: 12px clamp(16px, 3vw, 48px);
+  background: #152820;
+  color: #e6f1e9;
+  border-block: 1px solid #547964;
+}
+
+.timed-run-heading, .timed-run-actions, #timed-hint-panel > div {
+  display: flex;
+  align-items: center;
+  gap: 8px 14px;
+  flex-wrap: wrap;
+}
+
+#timed-panel h2 { margin: 0; font-size: 1rem; }
+#timed-clock { color: #d7ffaf; font-size: 1.25rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+#timed-clock.urgent { color: #ffad9a; }
+#timed-solved, #timed-hint-next { color: #aacbb7; font-size: .82rem; }
+#timed-panel p, #timed-hint-panel p { margin: 6px 0 0; line-height: 1.45; }
+#timed-run-note { color: #c6dfce; font-size: .85rem; }
+#timed-hint-panel {
+  padding: 10px 14px;
+  min-height: 76px;
+  background: #192d27;
+  color: #e6f1e9;
+  border-bottom: 1px solid #385946;
+}
+#timed-hint-panel strong { color: #c1edb2; font-size: .85rem; }
+#timed-hint-panel p { font-size: .92rem; }
+
+.timed-mode :is(#timed-entry, #clear-browser, .ai-hint-panel, .problem-content > details,
+  #practice-hints, #cloud-import, #cloud-history, #cloud-section) {
+  display: none !important;
+}
+
+@media (max-width: 520px) {
+  #timed-panel { position: static; }
+  #timed-panel h2 { flex-basis: 100%; }
+  .timed-run-actions { gap: 6px; }
+}

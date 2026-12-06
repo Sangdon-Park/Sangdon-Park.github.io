@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 const source=fs.readFileSync(new URL('../../../algorithm-lab/app.js',import.meta.url),'utf8');
 const elements=new Map(),el=id=>{if(!elements.has(id))elements.set(id,{textContent:'',hidden:false,replaceChildren(){}});return elements.get(id);};
 const calls=[];
-const ctx=vm.createContext({
+const ctx=vm.createContext({timedMode:false,
   $:el,cloud:{session:{student:{id:'isolated'}}},ready:true,busy:false,index:0,language:'python',token:0,job:null,timer:null,
   problems:[{id:'P47',tests:[{public:true,args:[[1],1],expected:0}]}],saved:{answers:{},passed:{P47:{code:'previous',passed:4,total:4}},judged:{P47:'previous'}},
   customCompleted:false,worker:{postMessage:payload=>calls.push(['worker',payload]),terminate:()=>calls.push(['terminate'])},

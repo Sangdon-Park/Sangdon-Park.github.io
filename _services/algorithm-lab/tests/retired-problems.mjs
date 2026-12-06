@@ -4,7 +4,7 @@ import vm from 'node:vm';
 const root=new URL('../../../',import.meta.url);
 const read=file=>fs.readFileSync(new URL(file,root),'utf8');
 const bank=JSON.parse(read('algorithm-lab/exercise-problems.json'));
-const ctx=vm.createContext({localStorage:{getItem:()=>null},bank});
+const ctx=vm.createContext({timedMode:false,localStorage:{getItem:()=>null},bank});
 vm.runInContext(read('algorithm-lab/problem-catalog.js'),ctx);
 const app=read('algorithm-lab/app.js');
 vm.runInContext(app.slice(0,app.indexOf('function persist()')),ctx);

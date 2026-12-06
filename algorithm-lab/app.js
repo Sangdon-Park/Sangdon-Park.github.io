@@ -1,11 +1,11 @@
 const $ = id => document.getElementById(id);
-let KEY = 'dju-algorithm-lab-v1';
+let KEY = timedMode ? 'dju-algorithm-lab-timed-v1' : 'dju-algorithm-lab-v1';
 let problems=[], index=0, worker=null, ready=false, busy=false, timer=null, token=0, job=null;
 let saved={answers:{},passed:{},student:'',index:0};
 try { const item=JSON.parse(localStorage.getItem(KEY)); if(item) saved={...saved,...item}; } catch (_) {}
 let language=['python','c','java'].includes(saved.language)?saved.language:'python';
-let chapter=1;
-const orderedChapter = value => problems.filter(p=>(p.chapter||1)===value&&!LAB_DUPLICATES[p.id]&&!LAB_RETIRED[p.id]).sort((a,b)=>value>=6?a.examOrder-b.examOrder:Number(!!b.exercise)-Number(!!a.exercise));
+let chapter=timedMode ? 6 : 1;
+const orderedChapter = value => problems.filter(p=>(p.chapter||1)===value&&!LAB_DUPLICATES[p.id]&&(timedMode||!LAB_RETIRED[p.id])).sort((a,b)=>value>=6?a.examOrder-b.examOrder:Number(!!b.exercise)-Number(!!a.exercise));
 const chapterProblems = () => orderedChapter(chapter);
 const firstInChapter = value => problems.indexOf(orderedChapter(value)[0]);
 const answerKey = id => language==='python'?id:language+':'+id;
@@ -14,7 +14,19 @@ const languageName = () => ({python:'Python',c:'C',java:'Java'})[language];
 const expectedText=(p,value)=>p.exactInteger?String(value):JSON.stringify(value);
 function persist(){try{localStorage.setItem(KEY,JSON.stringify(saved));}catch(_){$('result').textContent=T('브라우저 저장 공간을 사용할 수 없습니다. 답안을 내려받아 보관하세요.');}}
 function setResult(text,kind=''){ $('result').textContent=messageText(text); $('result').className=kind; }
-function controls(){ customControls(); $('reminder-judge').disabled=!ready||busy||!cloud.session||cloud.expired; aiHintControls(); $('judge').disabled=$('sample').disabled=!ready||busy||!cloud.session||cloud.expired; $('stop').hidden=!busy; $('code').readOnly=busy||!cloud.session||cloud.expired; if(editor)editor.setOption('readOnly',busy||!cloud.session||cloud.expired); $('language').disabled=busy;$('chapter').disabled=busy;$('ui-language').disabled=busy;$('clear-browser').disabled=busy;for(const id of ['indent-more','indent-less','indent-align','editor-undo'])$(id).disabled=busy;document.body.classList.toggle('busy',busy); }
+function controls(){
+  const timedLocked = timedMode && !timedIsActive();
+  const editLocked = busy || !cloud.session || cloud.expired || timedLocked;
+  customControls(); aiHintControls();
+  $('reminder-judge').disabled = $('judge').disabled = $('sample').disabled = !ready || editLocked;
+  $('stop').hidden = !busy;
+  $('reset').disabled = timedLocked;
+  $('code').readOnly = editLocked;
+  if (editor) editor.setOption('readOnly', editLocked);
+  for (const id of ['language','chapter','ui-language','clear-browser']) $(id).disabled = busy;
+  for (const id of ['indent-more','indent-less','indent-align','editor-undo']) $(id).disabled = busy || timedLocked;
+  document.body.classList.toggle('busy', busy);
+}
 function boot(){
   if(worker) worker.terminate(); clearTimeout(timer); ready=false;busy=false;controls();$('engine').textContent=language==='java'?T('Java 준비 중… (첫 실행은 시간이 걸릴 수 있습니다.)'):language==='c'?T('C 준비 중… (첫 실행 약 60MB)'):T('Python 준비 중…');$('retry').hidden=true;
   worker=new Worker(language==='java'?'java-worker.js?v=20261115-ch9-pair-reviewed':language==='c'?'c-worker.js?v=20261115-ch9-pair-reviewed':'worker.js?v=20261115-ch9-pair-reviewed');
@@ -36,22 +48,23 @@ function renderNav(){
   $('problems').replaceChildren();
   for(const p of chapterProblems()){
     const i=problems.indexOf(p), b=document.createElement('button');
-    const ok=saved.passed[answerKey(p.id)]&&saved.passed[answerKey(p.id)].code===saved.answers[answerKey(p.id)];
+    const ok=timedMode ? timedSolved(p) : saved.passed[answerKey(p.id)]&&saved.passed[answerKey(p.id)].code===saved.answers[answerKey(p.id)];
     const badge=document.createElement('span');badge.className='problem-id';badge.textContent=displayedProblemId(p);const name=document.createElement('span');name.textContent=p.title+(p.practiceChallenge?(UI_EN?' · Extra practice':UI_ES?' · Práctica adicional':' · 추가 연습'):p.challenge?(UI_EN?' · Challenge':UI_ES?' · Desafío':' · 도전문제'):'');b.append(badge,name);b.className=(i===index?'active ':'')+(ok?'solved':'');
     b.onclick=()=>{if(!busy)moveToProblem(i);};$('problems').append(b);
   }
   const active=chapterProblems();
-  const count=active.filter(p=>saved.passed[answerKey(p.id)]&&saved.passed[answerKey(p.id)].code===saved.answers[answerKey(p.id)]).length;
+  const count=active.filter(p=>timedMode ? timedSolved(p) : saved.passed[answerKey(p.id)]&&saved.passed[answerKey(p.id)].code===saved.answers[answerKey(p.id)]).length;
   $('progress-bar').style.width=`${count/active.length*100}%`;
   $('progress').textContent=`${count} / ${active.length}${T(" 해결")}`;
   $('chapter-count').textContent=active.length;
+  timedRefreshProgress();
 }
 function show(i){
   resetAIHint();
   clearErrorLine();
   i=problems.findIndex(p=>p.id===canonicalProblemId(problems[i].id));
   // A saved index or cloud restore may still point to a retired exercise.
-  if(LAB_RETIRED[problems[i].id])i=firstInChapter(problems[i].chapter||1);
+  if(!timedMode&&LAB_RETIRED[problems[i].id])i=firstInChapter(problems[i].chapter||1);
   const target=problems[i], legacy=Object.keys(LAB_DUPLICATES).find(id=>LAB_DUPLICATES[id]===target.id);
   let restored=false;
   if(legacy&&saved.answers[answerKey(target.id)]===undefined&&saved.answers[answerKey(legacy)]!==undefined){
@@ -65,6 +78,7 @@ function show(i){
   $('chapter-resources').hidden=chapter!==2;
   $('chapter-resources').querySelector('a').href='chapter-02-guide.html?lang='+UI_LOCALE;
   $('chapter-note').textContent=chapter===6?(UI_EN?'Stair climbing and maximum subarray + 1 challenge':UI_ES?'Escaleras y subarreglo máximo + 1 desafío':'계단 오르기·연속 부분합 + 도전 1문제'):chapter===7?(UI_EN?'Subset sums and graph coloring + 4 challenges':UI_ES?'Sumas de subconjuntos y coloreado + 4 desafíos':'목표 합·그래프 색칠 + 도전 4문제'):chapter>=8?(UI_EN?'Final exam: Chapters 6–10, 15 topics / 10 on the exam':UI_ES?'Examen final: capítulos 6–10, 15 temas / 10 en el examen':'기말 범위 6~10장 · 15문제 중 10개 출제 · 8-4·9-4·10-4 제외'):chapter>=3?(UI_EN?'PPTX coding exercises / Python / C / Java':T('연습문제 작성형 / Python·C·Java 구현')):chapter===2?(UI_EN?'Loops / permutations / combinations / subsets':T('반복문 / 순열·조합 / 부분집합')):(UI_EN?'Search / operation counts / complexity':T('탐색 / 연산 횟수 / 복잡도'));
+  if(timedMode) $('chapter-note').textContent='6~10장 각 1~3번 · 2시간 실전 연습';
   const url=new URL(location.href);url.searchParams.set('chapter',chapter);url.searchParams.set('problem',displayedProblemId(p));url.searchParams.set('code',language);url.searchParams.delete('scope');history.replaceState(null,'',url);
   $('title').textContent=p.title;$('meta').textContent=(p.finalExam||p.practiceChallenge)?`${p.section}${p.slides?' · PPTX '+p.slides:''} · ${UI_EN?'Code execution only':'코드 실행 결과로 평가'}`:`${p.exercise?p.section:p.id+' · '+p.section} · ${p.exercise?'PPTX':p.chapter===2?(UI_EN?"Detailed PPT":"상세해설 PPT"):"PPT"} ${p.slides}`;$('level').textContent=p.challenge?(UI_EN?'Challenge':UI_ES?'Desafío':'도전문제'):p.level;
   const view=language==='java'?javaView(p):language==='c'?C_PROBLEMS[p.id]:p;
@@ -73,9 +87,11 @@ function show(i){
   const instructions=problemFunctionInstructions(p,language,view,UI_EN);
   $('instructions').textContent=T(commonFunctionHelp(language,UI_EN));
   $('statement').textContent=view.statement.replaceAll('Python 또는 C 중 하나로',languageName()+'로').replaceAll('Python 또는 C',languageName()).replaceAll('Python or C',languageName()).replaceAll('Python o C',languageName())+((p.finalExam||p.practiceChallenge)?'':'\n\n'+(UI_EN?'Inputs and return value':T('함수 입출력'))+'\n'+instructions);
-  $('method-note').hidden=p.requiredApproach!=='bottom-up';
-  if (CH7_STEPS[p.id]) $('statement').textContent=chapterSevenDescription(p,view);
-  renderChapterSeven(p);
+  $('method-note').hidden=timedMode||p.requiredApproach!=='bottom-up';
+  if(!timedMode){
+    if (CH7_STEPS[p.id]) $('statement').textContent=chapterSevenDescription(p,view);
+    renderChapterSeven(p);
+  }
   if(p.requiredApproach==='bottom-up'){
     $('method-title').textContent=UI_EN?'Required approach: bottom-up (iteration)':UI_ES?'Método requerido: de abajo hacia arriba (iteración)':'작성 방식: 바텀업(반복문)';
     $('method-detail').textContent=UI_EN?'Use 1 <= n <= 90. For n=1 return 1. Otherwise set dp[1]=1, dp[2]=2, then loop from 3 to n.':UI_ES?'Usa 1 <= n <= 90. Para n=1 devuelve 1. En otro caso, usa dp[1]=1, dp[2]=2 y un bucle desde 3 hasta n.':'n은 1~90입니다. 1칸은 1가지, 2칸은 2가지입니다. n=1이면 1을 반환하고, 그 외에는 dp[1]=1, dp[2]=2에서 시작해 3부터 반복하세요.';
@@ -87,17 +103,21 @@ function show(i){
     $('examples').append(pre);
   }
   renderCustomInputs(p);
-  renderPracticeHints(p);
-  renderAIHints();
-  renderStudy(p);
+  if (!timedMode) {
+    renderPracticeHints(p);
+    renderAIHints();
+    renderStudy(p);
+  }
   syncPracticeLayout(p);
   $('case-results').replaceChildren();$('repair-note').hidden=true;$('next').hidden=true;setResult(restored?T('기존 중복 문제의 답안을 불러왔습니다. PPTX 조건으로 채점하기를 눌러 확인하세요.'):T('코드를 작성한 뒤 예시 실행 또는 채점하기를 누르세요.'));renderNav();
+  timedUpdate();
 }
 function armTimeout(ms){
   clearTimeout(timer);timer=setTimeout(()=>{if(job&&job.mode==='judge')cloudAttempt(job,{error:T('시간 제한 초과')});busy=false;ready=false;worker.terminate();controls();$('retry').hidden=false;$('engine').textContent=T('실행 중단');setResult(T('시간 제한을 넘겨 중단했습니다. 반복 조건과 변수 갱신을 확인하세요. 답안을 수정한 뒤 다시 연결을 눌러주세요.'),'error');},ms);
 }
 function run(mode){
   if(!cloud.session||cloud.expired){requirePracticeAccount();return;}
+  if(timedMode&&!timedIsActive())return;
   clearErrorLine();
   $('execution-results').open=true;
   if(!ready||busy)return;const p=problems[index];const code=getCode();
@@ -111,6 +131,7 @@ function run(mode){
   worker.postMessage({token:job.token,mode,code,problem:p,cases:mode==='custom'?[{args:customArgs}]:mode==='sample'?practiceExamplesForProblem(p):p.tests});
 }
 function finish(report){
+  if(timedMode&&!timedIsActive())return;
   if(report.normalizedCount){
     job.code=report.normalizedCode;setCode(job.code);saved.answers[answerKey(job.pid)]=job.code;persist();
     $('repair-note').textContent=`${T("붙여넣기에 섞인 특수 공백 ")}${report.normalizedCount}${T("개를 정리했습니다. 문자열과 주석은 그대로 유지했습니다.")}`;
@@ -120,30 +141,32 @@ function finish(report){
   rememberJudgedAnswer(job);
   rememberHintRun(report);
   cloudAttempt(job,report);
+  if(timedMode)timedRecordResult(job,report);
   if(report.error){setResult(report.errorSummary||report.error,'error');for(const [i,detail] of (report.diagnostics||[]).entries())showDiagnostic(detail,job.code,i===0?report.rawError||'':'');return;}
   const success=report.passed===report.total;
   if(problems[job.index].exercise){const note=document.createElement('p');note.className='notice';note.textContent=T(problems[job.index].chapter<=3?'실행 결과 검사입니다. 자기 코드의 시간 복잡도 설명은 아래 작성란에서 점검하세요.':'실행 결과 검사입니다. 알고리즘 사용 조건과 풀이·경계·복잡도 설명은 아래 작성란과 풀이 예시로 별도 점검하세요.');$('case-results').append(note);}
-  for(const r of report.rows){const row=document.createElement('p');row.textContent=`${r.ok?'✓':'✗'} ${r.public?T('공개 예시'):T('추가 검사')} ${r.number}${r.ok?T(' 통과'):T('\n입력: ')+r.input+'\n'+messageText(r.message)}`;$('case-results').append(row);if(r.diagnostic)showDiagnostic(r.diagnostic,job.code);}
+  for(const r of report.rows){if(timedMode&&!r.public)continue;const row=document.createElement('p');row.textContent=`${r.ok?'✓':'✗'} ${r.public?T('공개 예시'):T('추가 검사')} ${r.number}${r.ok?T(' 통과'):T('\n입력: ')+r.input+'\n'+messageText(r.message)}`;$('case-results').append(row);if(r.diagnostic)showDiagnostic(r.diagnostic,job.code);}
   for(const [i,detail] of (report.diagnostics||[]).entries())showDiagnostic(detail,job.code,i===0?report.compilerLog||'':'');
   if(job.mode==='sample'){setResult(`${T("예시 ")}${report.passed}/${report.total}${T(" 통과. 전체 검사는 채점하기로 확인하세요.")}`,success?'success':'error');return;}
   if(success){
     saved.passed[answerKey(job.pid)]={code:job.code,passed:report.passed,total:report.total,at:new Date().toISOString()};persist();renderNav();
-    const all=chapterProblems().every(p=>saved.passed[answerKey(p.id)]&&saved.passed[answerKey(p.id)].code===saved.answers[answerKey(p.id)]);
+    const all=!timedMode&&chapterProblems().every(p=>saved.passed[answerKey(p.id)]&&saved.passed[answerKey(p.id)].code===saved.answers[answerKey(p.id)]);
     setResult(all?(UI_EN?`🎉 Chapter ${chapter}: all ${chapterProblems().length} problems solved! Download your answers in Settings.`:(T("🎉 ")+(chapter)+T("강 ")+(chapterProblems().length)+T("문제를 모두 해결했습니다! 설정에서 답안·결과를 내려받으세요."))):`${T("✅ 통과! ")}${report.passed}/${report.total}${T("개 검사 성공.")}`, 'success');
     const ordered=chapterProblems(), position=ordered.findIndex(p=>p.id===job.pid);
     const unsolved=p=>!(saved.passed[answerKey(p.id)]&&saved.passed[answerKey(p.id)].code===saved.answers[answerKey(p.id)]);
     const candidate=ordered.slice(position+1).find(unsolved)||ordered.find(unsolved);
     const next=problems.indexOf(candidate);
     if(next>=0){$('next').hidden=false;$('next').onclick=()=>moveToProblem(next);}
-  }else{delete saved.passed[answerKey(job.pid)];persist();renderNav();setResult(`${T("다시 도전해 보세요. ")}${report.passed}/${report.total}${T("개 검사 통과. 아래에서 실패한 입력과 반환값을 확인하세요.")}`,'error');}
+  }else{delete saved.passed[answerKey(job.pid)];persist();renderNav();setResult(`${T("다시 도전해 보세요. ")}${report.passed}/${report.total}${T(timedMode?"개 검사 통과. 코드를 수정하고 다시 채점하세요.":"개 검사 통과. 아래에서 실패한 입력과 반환값을 확인하세요.")}`,'error');}
 }
 $('code').addEventListener('input',()=>{invalidateCustomResult();saved.answers[answerKey(problems[index].id)]=$('code').value;persist();renderNav();cloudDraft(problems[index].id,language,$('code').value);});
 $('custom-run').onclick=()=>run('custom');
 $('judge').onclick=()=>run('judge');$('sample').onclick=()=>run('sample');$('retry').onclick=boot;
 $('stop').onclick=()=>{if(job&&job.mode==='judge')cloudAttempt(job,{error:T('사용자가 실행을 중단했습니다.')});worker.terminate();clearTimeout(timer);busy=false;ready=false;controls();$('engine').textContent=T('사용자가 중단함');$('retry').hidden=false;setResult(T('실행을 중단했습니다. 답안을 수정하고 다시 연결을 눌러주세요.'));};
-$('reset').onclick=()=>{if(busy)return;if(confirm(T('이 문제의 답안을 처음 상태로 되돌릴까요?'))){delete saved.answers[answerKey(problems[index].id)];delete saved.passed[answerKey(problems[index].id)];show(index);}};
+$('reset').onclick=()=>{if(busy||(timedMode&&!timedIsActive()))return;if(confirm(T('이 문제의 답안을 처음 상태로 되돌릴까요?'))){delete saved.answers[answerKey(problems[index].id)];delete saved.passed[answerKey(problems[index].id)];show(index);}};
 $('student').value=saved.student;$('student').oninput=()=>{saved.student=$('student').value;persist();};
 $('download').onclick=()=>{
+  if (timedMode) return timedDownload();
   const rows=chapterProblems().map(p=>({id:p.id,title:p.title,chapter,language,study:p.exercise?studyEntry(p):undefined,code:saved.answers[answerKey(p.id)]??starter(p),solved:!!(saved.passed[answerKey(p.id)]&&saved.passed[answerKey(p.id)].code===saved.answers[answerKey(p.id)]),result:saved.passed[answerKey(p.id)]?{passed:saved.passed[answerKey(p.id)].passed,total:saved.passed[answerKey(p.id)].total,at:saved.passed[answerKey(p.id)].at}:null}));
   const archivedAnswers=Object.entries(LAB_DUPLICATES).filter(([oldId,newId])=>problems.find(p=>p.id===newId)?.chapter===chapter&&saved.answers[answerKey(oldId)]!==undefined).map(([id,canonicalId])=>({id,canonicalId,language,code:saved.answers[answerKey(id)],result:saved.passed[answerKey(id)]||null}));
   for(const [id,oldChapter] of Object.entries(LAB_RETIRED))if(oldChapter===chapter&&saved.answers[answerKey(id)]!==undefined)archivedAnswers.push({id,retired:true,language,study:studyEntry({id}),code:saved.answers[answerKey(id)],result:saved.passed[answerKey(id)]||null});
@@ -167,8 +190,12 @@ $('chapter').onchange=()=>{
 const entryParams=new URLSearchParams(location.search);
 initEditor();
 initCloudUI();
-Promise.all(['problems.json?v=20261011-ch4-scope','chapter-02.json?v=20260922-detailed-lecture','exercise-problems.json?v=20261012-progressive','final-problems.json?v=20261115-ch9-pair-reviewed','challenge-problems.json?v=20261103-ch7-challenges'].map(file=>fetch(file).then(r=>{if(!r.ok)throw new Error();return r.json();}))).then(async chapters=>{
-  const data=chapters.flat();
+initTimedPractice();
+const finalBank='final-problems.json?v=20261115-ch9-pair-reviewed';
+const banks=timedMode?[finalBank]:['problems.json?v=20261011-ch4-scope','chapter-02.json?v=20260922-detailed-lecture','exercise-problems.json?v=20261012-progressive',finalBank,'challenge-problems.json?v=20261103-ch7-challenges'];
+Promise.all(banks.map(file=>fetch(file).then(r=>{if(!r.ok)throw new Error();return r.json();}))).then(async chapters=>{
+  const data=timedMode?timedProblems(chapters.flat()):chapters.flat();
+  if(timedMode&&(data.length!==15||new Set(data.map(p=>p.displayId)).size!==15))throw Error('Practice problem scope');
   for(const p of data){
     if(p.c)C_PROBLEMS[p.id]={...p.c};
     localizeProblem(p);
@@ -184,9 +211,10 @@ Promise.all(['problems.json?v=20261011-ch4-scope','chapter-02.json?v=20260922-de
   if(['c','python','java'].includes(entryParams.get('code'))){language=entryParams.get('code');saved.language=language;$('language').value=language;}
   const linkedChapter=Number(entryParams.get('chapter'));
   const requestedChapter=linkedChapter===11?10:linkedChapter;
-  const requestedIndex=findLinkedProblem(problems,entryParams.get('problem'),requestedChapter);
+  const linkedProblem=entryParams.get('problem');
+  const requestedIndex=timedMode?problems.findIndex(p=>p.displayId===linkedProblem||p.id===linkedProblem):findLinkedProblem(problems,linkedProblem,requestedChapter);
   if(requestedIndex>=0)index=requestedIndex;
-  else if([1,2,3,4,5,6,7,8,9,10].includes(requestedChapter))index=firstInChapter(requestedChapter);
+  else if(requestedChapter >= (timedMode?6:1) && requestedChapter<=10)index=firstInChapter(requestedChapter);
   if(index<0)index=0;
   show(index);boot();requirePracticeAccount();
 }).catch(()=>{setResult(T('문제 파일을 불러오지 못했습니다. 페이지를 새로고침하세요.'),'error');});

@@ -1,0 +1,288 @@
+const timedMode = new URLSearchParams(location.search).get('mode') === 'timed';
+const timedLanguages = ['python', 'c', 'java'];
+const timed = {
+  account: null, run: null, time: 0, anchor: 0, hints: {},
+  nextAttempt: 0, pending: null, syncing: false, lastPhase: '', note: '', hintNote: '',
+};
+
+function timedProblems(bank) {
+  return bank.filter(p => p.finalExam && !p.retired && p.chapter >= 6 && p.chapter <= 10
+    && Number.isInteger(p.examOrder) && p.examOrder >= 1 && p.examOrder <= 3)
+    .sort((a, b) => a.chapter - b.chapter || a.examOrder - b.examOrder);
+}
+
+function timedNow() {
+  return timed.time ? timed.time + performance.now() - timed.anchor : Date.now();
+}
+
+function timedPhase() {
+  if (!timedMode || !timed.account || cloud.expired) return 'connect';
+  if (!timed.run) return 'ready';
+  return timed.run.finishedAt || timedNow() >= Date.parse(timed.run.deadlineAt) ? 'complete' : 'active';
+}
+
+function timedIsActive() {
+  return timedPhase() === 'active' && timed.pending !== 'finish';
+}
+
+function timedCacheKey() {
+  return 'dju-algorithm-lab-timed-v1:session:' + timed.account;
+}
+
+function timedSaveSession() {
+  try {
+    localStorage.setItem(timedCacheKey(), JSON.stringify({
+      run: timed.run, offset: timedNow() - Date.now(), hints: timed.hints,
+    }));
+  } catch {}
+}
+
+function timedAcceptRun(data) {
+  const server = Date.parse(data.serverNow);
+  if (!Number.isFinite(server)) throw new Error('연습 시간을 확인할 수 없습니다.');
+  if (timed.run?.finishedAt && !data.finishedAt) return;
+  timed.time = server;
+  timed.anchor = performance.now();
+  if (data.state !== 'ready') {
+    if (!Number.isFinite(Date.parse(data.deadlineAt))) throw new Error('연습 시간을 확인할 수 없습니다.');
+    timed.run = {
+      startedAt: data.startedAt, deadlineAt: data.deadlineAt,
+      finishedAt: data.finishedAt, nextHintAt: data.nextHintAt,
+    };
+  }
+  timedSaveSession();
+}
+
+function timedUseAccount(id) {
+  if (timed.account !== id) {
+    timed.account = id;
+    timed.run = null;
+    timed.time = timed.nextAttempt = 0;
+    timed.hints = {};
+    try {
+      const data = JSON.parse(localStorage.getItem(timedCacheKey()));
+      if (data?.run && Number.isFinite(Date.parse(data.run.deadlineAt))) timed.run = data.run;
+      if (Number.isFinite(data?.offset)) {
+        timed.time = Date.now() + data.offset;
+        timed.anchor = performance.now();
+      }
+      if (data?.hints && typeof data.hints === 'object') timed.hints = data.hints;
+    } catch {}
+  }
+  timed.note = '';
+  timedUpdate();
+  void timedRequest('status');
+}
+
+async function timedRequest(action) {
+  if (!timed.account || cloud.expired || timed.syncing || timed.pending === 'finish') return;
+  timed.syncing = true;
+  if (action !== 'status') timed.pending = action;
+  timed.note = '';
+  timedUpdate();
+  if (action !== 'status') controls();
+  try {
+    const data = await labRequest('timed-practice-' + action);
+    timedAcceptRun(data);
+  } catch (error) {
+    timed.note = error.status === 401
+      ? '다시 실습 계정에 연결해 주세요.'
+      : '서버 연결을 확인한 뒤 다시 시도해 주세요.';
+  } finally {
+    timed.syncing = false;
+    if (timed.pending === action) timed.pending = null;
+    timedUpdate();
+    if (action !== 'status') controls();
+  }
+}
+
+function timedAnswerKey(id, lang) {
+  return lang === 'python' ? id : lang + ':' + id;
+}
+
+function timedSolved(p, languages = timedLanguages) {
+  return languages.some(lang => {
+    const key = timedAnswerKey(p.id, lang);
+    return saved.passed[key]?.code !== undefined && saved.passed[key].code === saved.answers[key];
+  });
+}
+
+function timedRefreshProgress() {
+  if (timedMode) $('timed-solved').textContent = problems.filter(p => timedSolved(p)).length + ' / 15 해결';
+}
+
+function timedDuration(ms) {
+  const remaining = Math.max(0, Math.ceil(ms / 1000));
+  return [Math.floor(remaining / 3600), Math.floor(remaining / 60) % 60, remaining % 60]
+    .map(n => String(n).padStart(2, '0')).join(':');
+}
+
+function timedText(id, value) {
+  const node = $(id);
+  if (node.textContent !== value) node.textContent = value;
+}
+
+function timedUpdate() {
+  if (!timedMode) return;
+  const phase = timedPhase();
+  const active = phase === 'active';
+  const p = problems[index];
+  const key = p ? timedAnswerKey(p.id, language) : '';
+  const next = Math.max(timed.nextAttempt, Date.parse(timed.run?.nextHintAt) || 0);
+  const duration = timed.run ? Date.parse(timed.run.deadlineAt) - timedNow() : 7_200_000;
+  timedText('timed-clock', phase === 'complete' ? '00:00:00' : timedDuration(duration));
+  $('timed-clock').classList.toggle('urgent', active && duration <= 300_000);
+  $('timed-start').hidden = phase !== 'ready';
+  $('timed-start').disabled = timed.syncing;
+  $('timed-end').hidden = !active;
+  $('timed-end').disabled = busy || timed.syncing;
+  $('timed-download').hidden = phase !== 'complete';
+  timedText('timed-run-note', timed.note || ({
+    connect: '반·학번·이름으로 실습 계정에 연결하세요.',
+    ready: '시작하면 2시간이 흐릅니다. 각 장의 1~3번, 총 15문제를 연습하세요.',
+    active: '답안은 이 브라우저에 자동 저장됩니다. 문제는 자유롭게 오갈 수 있습니다.',
+    complete: '연습이 끝났습니다. 저장한 코드와 채점 결과를 내려받을 수 있습니다.',
+  })[phase]);
+
+  if (phase !== timed.lastPhase) {
+    timed.lastPhase = phase;
+    if (phase === 'complete') {
+      if ($('timed-end-confirm').open) $('timed-end-confirm').close();
+      if (busy && worker) {
+        worker.terminate();
+        clearTimeout(timer);
+        busy = ready = false;
+        job = null;
+      }
+      setResult('연습이 끝났습니다. 답안과 채점 결과를 내려받을 수 있습니다.');
+    }
+    controls();
+  }
+  const hint = timed.hints[key];
+  const solved = p && timedSolved(p, [language]);
+  const timeLeft = Math.max(0, Math.ceil((next - timedNow()) / 1000));
+  timedText('timed-hint-caption', solved ? '채점 통과' : hint?.source === 'basic' ? '기본 한 줄 힌트' : 'AI 한 줄 힌트');
+  timedText('timed-hint', phase !== 'active' ? '연습을 시작하면 20초 간격으로 힌트를 확인합니다.'
+    : solved ? '현재 코드가 전체 검사를 통과했습니다.' : hint?.hint || '코드를 쓰면서 한 줄 힌트를 확인하세요.');
+  timedText('timed-hint-next', !active || solved ? '' : timed.hintNote || (timed.pending === 'hint'
+    ? '현재 코드 확인 중' : timeLeft ? '다음 확인까지 ' + timeLeft + '초' : '코드를 입력하면 힌트를 확인합니다.'));
+}
+
+function timedEvidence(p, code) {
+  if (lastHintRun?.pid !== p.id || lastHintRun.language !== language || lastHintRun.code !== code) {
+    return {execution: 'none', line: null};
+  }
+  try {
+    const run = JSON.parse(lastHintRun.execution);
+    return {execution: run.error || run.diagnostics?.length ? 'error' : 'partial',
+      line: run.diagnostics?.[0]?.line ?? null};
+  } catch {
+    return {execution: 'none', line: null};
+  }
+}
+
+async function timedMaybeHint() {
+  if (!timedIsActive() || timed.pending || timed.syncing || document.hidden || !navigator.onLine) return;
+  if (timedNow() < Math.max(timed.nextAttempt, Date.parse(timed.run.nextHintAt) || 0)) return;
+  const p = problems[index];
+  if (!p || timedSolved(p, [language])) return;
+  const code = getCode();
+  if (!code.trim()) return;
+  const key = timedAnswerKey(p.id, language);
+  const evidence = timedEvidence(p, code);
+  const activeAccount = timed.account;
+  timed.hintNote = '';
+  timed.pending = 'hint';
+  timed.nextAttempt = timedNow() + 20_000;
+  timedUpdate();
+  try {
+    const data = await labRequest('timed-practice-hint', {
+      problem: p.id, language, code, ...evidence, previous: timed.hints[key]?.hintId,
+    }, cloud.session.token, {signal: AbortSignal.timeout(12_000)});
+    if (timed.account !== activeAccount) return;
+    timedAcceptRun(data);
+    if (data.state === 'wait') timed.nextAttempt = timedNow() + 300;
+    if (data.state === 'claimed' && typeof data.hint === 'string' && data.hint.length <= 80
+      && ['openai', 'basic'].includes(data.source) && Number.isInteger(data.hintId)) {
+      timed.hints[key] = {hint: data.hint, hintId: data.hintId, source: data.source};
+      timedSaveSession();
+    }
+  } catch (error) {
+    if (error.retryAfter) timed.nextAttempt = timedNow() + Math.max(20, error.retryAfter) * 1000;
+    timed.hintNote = '힌트 연결 대기 중';
+  } finally {
+    if (timed.pending === 'hint') timed.pending = null;
+    timedUpdate();
+  }
+}
+
+function timedRecordResult(attempt, report) {
+  if (attempt.mode !== 'judge') return;
+  const key = timedAnswerKey(attempt.pid, attempt.language);
+  saved.timedResults = {...saved.timedResults, [key]: {
+    code: attempt.code, passed: report.passed || 0, total: report.total || problems[attempt.index].tests.length,
+    at: new Date().toISOString(),
+  }};
+  persist();
+}
+
+function timedDownload() {
+  const answers = problems.map(p => ({
+    problem: p.displayId, title: p.title, solved: timedSolved(p),
+    answers: Object.fromEntries(timedLanguages.flatMap(lang => {
+      const key = timedAnswerKey(p.id, lang);
+      const code = saved.answers[key];
+      if (typeof code !== 'string') return [];
+      const tested = saved.timedResults?.[key];
+      return [[lang, {code, result: tested?.code === code ? {passed: tested.passed, total: tested.total, at: tested.at} : null}]];
+    })),
+  }));
+  const file = new Blob([JSON.stringify({
+    practice: '2시간 실전 연습', student: saved.student, run: timed.run,
+    solved: answers.filter(p => p.solved).length, total: 15, answers,
+  }, null, 2)], {type: 'application/json'});
+  const url = URL.createObjectURL(file);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = '알고리즘_2시간실전연습.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function initTimedPractice() {
+  if (!timedMode) return;
+  document.body.classList.add('timed-mode');
+  $('timed-panel').hidden = $('timed-hint-panel').hidden = false;
+  $('timed-start').onclick = () => timedRequest('start');
+  $('timed-end').onclick = () => $('timed-end-confirm').showModal();
+  $('timed-return').onclick = () => $('timed-end-confirm').close();
+  $('timed-confirm-end').onclick = () => {
+    $('timed-end-confirm').close();
+    void timedRequest('finish');
+  };
+  $('timed-download').onclick = timedDownload;
+  [...$('chapter').options].filter(option => Number(option.value) < 6).forEach(option => option.remove());
+  $('account-description').textContent = '실습 계정을 연결한 뒤 2시간 연습을 시작할 수 있습니다.';
+  $('account-help').textContent = '같은 브라우저에서 답안을 이어서 풀 수 있습니다. AI 힌트를 고를 때 현재 코드가 OpenAI에 전송됩니다.';
+  $('account-submit').textContent = '실습 계정 연결';
+  setInterval(() => {
+    timedUpdate();
+    void timedMaybeHint();
+  }, 500);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && timed.account) {
+      void timedRequest('status');
+      timedUpdate();
+    }
+  });
+  window.addEventListener('online', () => timedRequest('status'));
+  window.addEventListener('storage', event => {
+    if (event.key === timedCacheKey() && event.newValue) {
+      try {
+        const run = JSON.parse(event.newValue).run;
+        if (run?.finishedAt || (!timed.run && run?.deadlineAt)) timed.run = run;
+      } catch {}
+      timedUpdate();
+    }
+  });
+}
