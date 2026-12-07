@@ -77,7 +77,13 @@ function show(i){
   $('chapter-caption').textContent=(UI_ES?'TEMA ':UI_EN?'CHAPTER ':'CHAPTER ')+String(chapter).padStart(2,'0');
   $('chapter-resources').hidden=chapter!==2;
   $('chapter-resources').querySelector('a').href='chapter-02-guide.html?lang='+UI_LOCALE;
-  $('chapter-note').textContent=chapter===6?(UI_EN?'Stair climbing and maximum subarray + 1 challenge':UI_ES?'Escaleras y subarreglo máximo + 1 desafío':'계단 오르기·연속 부분합 + 도전 1문제'):chapter===7?(UI_EN?'Subset sums and graph coloring + 4 challenges':UI_ES?'Sumas de subconjuntos y coloreado + 4 desafíos':'목표 합·그래프 색칠 + 도전 4문제'):chapter>=8?(UI_EN?'Final exam: Chapters 6–10, 15 topics / 10 on the exam':UI_ES?'Examen final: capítulos 6–10, 15 temas / 10 en el examen':'기말 범위 6~10장 · 15문제 중 10개 출제 · 8-4·9-4·10-4 제외'):chapter>=3?(UI_EN?'PPTX coding exercises / Python / C / Java':T('연습문제 작성형 / Python·C·Java 구현')):chapter===2?(UI_EN?'Loops / permutations / combinations / subsets':T('반복문 / 순열·조합 / 부분집합')):(UI_EN?'Search / operation counts / complexity':T('탐색 / 연산 횟수 / 복잡도'));
+  $('chapter-note').textContent = chapter >= 6
+    ? (UI_EN ? 'Final exam: problems 1–3 in each of Chapters 6–10. Challenges are extra practice.'
+      : UI_ES ? 'Examen final: problemas 1–3 de los capítulos 6–10. Los desafíos son práctica adicional.'
+      : '기말 범위 6~10장 각 1~3번 · 도전문제는 추가 연습')
+    : chapter >= 3 ? (UI_EN ? 'PPTX coding exercises / Python / C / Java' : T('연습문제 작성형 / Python·C·Java 구현'))
+    : chapter === 2 ? (UI_EN ? 'Loops / permutations / combinations / subsets' : T('반복문 / 순열·조합·부분집합'))
+    : (UI_EN ? 'Search / operation counts / complexity' : T('탐색 / 연산 횟수 / 복잡도'));
   if(timedMode) $('chapter-note').textContent='6~10장 각 1~3번 · 실전 코딩 연습';
   const url=new URL(location.href);url.searchParams.set('chapter',chapter);url.searchParams.set('problem',displayedProblemId(p));url.searchParams.set('code',language);url.searchParams.delete('scope');history.replaceState(null,'',url);
   $('title').textContent=p.title;$('meta').textContent=(p.finalExam||p.practiceChallenge)?`${p.section}${p.slides?' · PPTX '+p.slides:''} · ${UI_EN?'Code execution only':'코드 실행 결과로 평가'}`:`${p.exercise?p.section:p.id+' · '+p.section} · ${p.exercise?'PPTX':p.chapter===2?(UI_EN?"Detailed PPT":"상세해설 PPT"):"PPT"} ${p.slides}`;$('level').textContent=p.challenge?(UI_EN?'Challenge':UI_ES?'Desafío':'도전문제'):p.level;
@@ -220,7 +226,7 @@ const entryParams=new URLSearchParams(location.search);
 initEditor();
 initCloudUI();
 initTimedPractice();
-const finalBank='final-problems.json?v=20261115-ch9-pair-reviewed';
+const finalBank='final-problems.json?v=20261207-public-fifteen';
 const banks=timedMode?[finalBank]:['problems.json?v=20261011-ch4-scope','chapter-02.json?v=20260922-detailed-lecture','exercise-problems.json?v=20261012-progressive',finalBank,'challenge-problems.json?v=20261103-ch7-challenges'];
 Promise.all(banks.map(file=>fetch(file).then(r=>{if(!r.ok)throw new Error();return r.json();}))).then(async chapters=>{
   const data=timedMode?timedProblems(chapters.flat()):chapters.flat();

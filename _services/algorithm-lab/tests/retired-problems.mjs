@@ -48,18 +48,23 @@ console.log('Chapter 5 scope: 5 active exercises, exam coding retained, five ret
 
 ctx.finalBank=JSON.parse(read('algorithm-lab/final-problems.json'));
 vm.runInContext('problems=finalBank',ctx);
-assert.deepEqual(Array.from(vm.runInContext('orderedChapter(6)',ctx),p=>p.displayId),['6-2','6-3','6-4']);
-assert.equal(vm.runInContext('findLinkedProblem(problems,"6-1",6)',ctx),-1);
-assert.equal(vm.runInContext('findLinkedProblem(problems,"F06-01-v3",6)',ctx),-1);
-ctx.retiredIndex=ctx.finalBank.findIndex(p=>p.id==='F06-01-v3');
-assert.equal(vm.runInContext('show(retiredIndex)',ctx),ctx.finalBank.findIndex(p=>p.id==='F06-01-v2'));
-for(const language of ['python','c','java']){
- ctx.archiveLanguage=language;
- vm.runInContext('language=archiveLanguage;chapter=6;saved.answers={[answerKey("F06-01-v3")]:"old sum code"};saved.passed={[answerKey("F06-01-v3")]:{solved:true}};this.archivedAnswers=[]',ctx);
- vm.runInContext(exportLine,ctx);
- assert.equal(ctx.archivedAnswers.length,1);
- assert.equal(ctx.archivedAnswers[0].id,'F06-01-v3');
- assert.equal(ctx.archivedAnswers[0].code,'old sum code');
- assert.equal(vm.runInContext('saved.answers[answerKey("F06-01-v3")]',ctx),'old sum code');
+for (const [chapter, id] of [[6,'F06-01-v3'],[7,'F07-01']]) {
+ ctx.restoredId=id;
+ ctx.restoredChapter=chapter;
+ ctx.restoredNumber=chapter+'-1';
+ ctx.restoredIndex=ctx.finalBank.findIndex(p=>p.id===id);
+ const chapterProblems=vm.runInContext('orderedChapter(restoredChapter)',ctx);
+ assert.deepEqual(Array.from(chapterProblems,p=>p.displayId),[1,2,3,4].map(i=>chapter+'-'+i));
+ for (const ref of ['restoredNumber','restoredId']) {
+  assert.equal(vm.runInContext(`findLinkedProblem(problems,${ref},restoredChapter)`,ctx),ctx.restoredIndex);
+ }
+ assert.equal(vm.runInContext('show(restoredIndex)',ctx),ctx.restoredIndex);
+ for (const language of ['python','c','java']) {
+  ctx.archiveLanguage=language;
+  vm.runInContext('language=archiveLanguage;chapter=restoredChapter;saved.answers={[answerKey(restoredId)]:"old code"};saved.passed={[answerKey(restoredId)]:{solved:true}};this.archivedAnswers=[]',ctx);
+  vm.runInContext(exportLine,ctx);
+  assert.equal(ctx.archivedAnswers.length,0);
+  assert.equal(vm.runInContext('saved.answers[answerKey(restoredId)]',ctx),'old code');
+ }
 }
-console.log('Chapter 6: 6-2 and 6-3 retained, 6-4 challenge retained, 6-1 links redirected and saved work preserved.');
+console.log('Chapters 6 and 7: the restored links open the original problems and retain previously saved code in all three languages.');

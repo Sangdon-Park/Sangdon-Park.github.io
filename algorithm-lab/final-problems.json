@@ -12,7 +12,7 @@
     "params": [
       "n"
     ],
-    "sourceFile": "6장_동적_계획법.pptx",
+    "sourceFile": null,
     "contractRevision": "20261101-four-levels",
     "definition": "정수 n이 주어진다. 1부터 n까지의 모든 정수를 한 번씩 더한다. n=0이면 더할 정수가 없다.",
     "task": "1부터 n까지 더한 합을 정수 하나로 반환하시오.",
@@ -170,7 +170,7 @@
       }
     ],
     "statement": "정수 n이 주어진다. 1부터 n까지의 모든 정수를 한 번씩 더한다. n=0이면 더할 정수가 없다.\n\n1부터 n까지 더한 합을 정수 하나로 반환하시오.\n\n입력\nn: 0 이상 10,000 이하의 정수\n\n반환값\n1+2+…+n의 합을 정수 하나로 반환한다. n=0일 때는 0을 반환한다.\n\n조건\n1. 1부터 n까지 양 끝의 수를 모두 포함한다.\n2. n=0이면 더할 수가 없으므로 답은 0이다.\n3. 입력을 읽거나 화면에 출력하지 않고 sum_to_n(n)의 반환값으로 답한다.\n\n예제\nn=0\n반환값: 0\n더할 정수가 없으므로 0이다.\n\nn=1\n반환값: 1\n정수 1 하나를 더하므로 답은 1이다.\n\nn=5\n반환값: 15\n1+2+3+4+5=15이다.\n\nn=10\n반환값: 55\n1부터 10까지 모두 더하면 55이다.",
-    "slides": 7
+    "slides": null
   },
   {
     "function": "climb_stairs",
@@ -3558,7 +3558,7 @@
     "id": "F06-03",
     "chapter": 6,
     "title": "1로 만드는 최소 연산 횟수",
-    "section": "기말 공개 문제 6-4",
+    "section": "추가 도전문제 6-4",
     "slides": null,
     "level": "조금 도전",
     "function": "make_one",
@@ -3650,7 +3650,8 @@
     "pythonPrelude": "import sys\nsys.setrecursionlimit(10000)\n",
     "cPrelude": "",
     "provided": "",
-    "finalExam": true,
+    "finalExam": false,
+    "practiceChallenge": true,
     "examOrder": 4,
     "displayId": "6-4",
     "sourceFile": null,
@@ -4396,9 +4397,10 @@
       "argumentGuide": "n은 한 변의 칸 수이면서 놓을 퀸 수이다."
     },
     "complexity": "열 중복을 배제하며 탐색. 충돌 확인을 포함한 보수적 시간 O(n²·n!), 공간 O(n)",
-    "finalExam": true,
+    "finalExam": false,
+    "practiceChallenge": true,
     "examOrder": 4,
-    "section": "기말 공개 문제 7-4",
+    "section": "추가 도전문제 7-4",
     "hint": "(1행,2열)과 (2행,3열)은 행과 열이 모두 한 칸 차이이므로 같은 대각선이다. 코드는 퀸을 한 행에 하나씩 놓아 같은 행 검사를 생략한다. 앞 행의 퀸과 열이 같은지, 행 차이와 열 차이의 절댓값이 같은지를 검사한다.",
     "sourceFile": null,
     "slides": null,

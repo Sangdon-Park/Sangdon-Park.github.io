@@ -11,8 +11,10 @@ assert.equal(new Set(all.map(p=>p.id)).size,all.length);
 const ctx=vm.createContext({timedMode:false,localStorage:{getItem:()=>null},T:x=>x,UI_LOCALE:'ko',document:{querySelectorAll:()=>[]}});
 for(const file of ['problem-catalog.js','final-exam-contracts.js','custom-inputs.js','custom-c-harness.js','java-problems.js','java-hint-references.js','c-problems.js','chapter-seven.js','hint-guides.js','hint-references.js','practice-hints.js','examples.js'])vm.runInContext(read(file),ctx);
 vm.runInContext(read('app.js').split('function persist()')[0],ctx);ctx.bank=all;vm.runInContext('problems=bank',ctx);
-assert.deepEqual(Array.from(vm.runInContext('orderedChapter(7)',ctx),p=>p.id),['F07-02','F07-03','F07-04','F07-05','F07-06','F07-07']);
-assert.equal(all.filter(p=>p.finalExam&&!vm.runInContext(`LAB_RETIRED[${JSON.stringify(p.id)}]`,ctx)).length,15);
+const chapter7=Array.from(vm.runInContext('orderedChapter(7)',ctx),p=>p.id);
+assert.deepEqual(chapter7,['F07-01','F07-02','F07-03','F07-04','F07-05','F07-06','F07-07']);
+const examTasks=all.filter(p=>p.finalExam&&!vm.runInContext(`LAB_RETIRED[${JSON.stringify(p.id)}]`,ctx)).length;
+assert.equal(examTasks,15);
 let examples=0;
 for(const p of bank){
   ctx.p=p;vm.runInContext('C_PROBLEMS[p.id]=p.c',ctx);
@@ -35,7 +37,7 @@ for(const p of bank){
 for(const [id,args] of [['F07-05',['?']],['F07-05',['a?']],['F07-05',[' '.repeat(4)]],['F07-05',['?'.repeat(18)]],['F07-06',[[]]],['F07-06',[[[1,1],[1]]]],['F07-06',[[[2]]]],['F07-06',[[[1,1,1,1,1]]]],['F07-07',[[[0]]]],['F07-07',[[[5,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0]]]]]){
   ctx.p=bank.find(p=>p.id===id);ctx.args=args;assert.throws(()=>vm.runInContext('validateCustomArgs(p,args)',ctx),id);
 }
-console.log(JSON.stringify({extraTasks:bank.length,languageExamples:examples,activeChapter7:6,examTasksUnchanged:21}));
+console.log(JSON.stringify({extraTasks:bank.length,languageExamples:examples,activeChapter7:chapter7.length,examTasks}));
 
 let receive;
 const next=()=>new Promise(resolve=>receive=resolve);

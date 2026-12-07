@@ -46,6 +46,7 @@ assert.equal(JSON.stringify(vm.runInContext('practiceExamplesForProblem(problem)
   JSON.stringify(legacy.tests.filter(test=>test.public)));
 
 const app=read('algorithm-lab/app.js');
-assert.match(app,/for\(const \[j,t\] of practiceExamplesForProblem\(p\)\.entries\(\)\)/);
+assert.ok(app.includes('const examples = practiceExamplesForProblem(p);'));
+assert.ok(app.includes('for(const [j,t] of examples.entries())'));
 assert.match(app,/mode==='sample'\?practiceExamplesForProblem\(p\):p\.tests/);
 console.log(JSON.stringify({chapter:8,illustratedExamples:count,languages:3,legacyFallback:true}));

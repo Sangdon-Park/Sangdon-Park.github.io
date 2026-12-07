@@ -8,18 +8,20 @@ const read=f=>fs.readFileSync(path.join(lab,f),'utf8');
 const bank=['problems.json','chapter-02.json','exercise-problems.json','final-problems.json'].flatMap(f=>JSON.parse(read(f)));
 const finals=bank.filter(p=>p.finalExam);
 const practice=bank.filter(p=>p.finalExam||p.practiceChallenge);
+const chapters=[6,7,8,9,10];
+const siteOnly=new Set(['F06-01-v3','F07-01']);
 const ctx=vm.createContext({timedMode:false,bank,localStorage:{getItem:()=>null}});
 for(const file of ['problem-catalog.js','final-exam-contracts.js','custom-inputs.js','custom-c-harness.js','java-problems.js','examples.js'])vm.runInContext(read(file),ctx);
 vm.runInContext(read('app.js').split('function persist()')[0],ctx);vm.runInContext('problems=bank',ctx);
-assert.equal(finals.length,17);assert.equal(new Set(bank.map(p=>p.id)).size,bank.length);
-for(const chapter of [6,7,8,9,10]){
+assert.equal(finals.length,15);assert.equal(new Set(bank.map(p=>p.id)).size,bank.length);
+for(const chapter of chapters){
  ctx.chapterUnderTest=chapter;
- assert.deepEqual(Array.from(vm.runInContext('orderedChapter(chapterUnderTest)',ctx),p=>p.displayId),([6,7].includes(chapter)?[2,3,4]:[1,2,3,4]).map(i=>`${chapter}-${i}`));
+ assert.deepEqual(Array.from(vm.runInContext('orderedChapter(chapterUnderTest)',ctx),p=>p.displayId),[1,2,3,4].map(i=>`${chapter}-${i}`));
 }
 let publicExamples=0,cases=0;
 for(const p of practice){
  assert.equal(TOTALS[p.id],p.tests.length);
- assert.ok(!p.exercise);assert.ok(p.solution);assert.ok(p.c.solution);ctx.p=p;assert.ok(p.slides>0||p.challenge||vm.runInContext('LAB_RETIRED[p.id]',ctx));
+ assert.ok(!p.exercise);assert.ok(p.solution);assert.ok(p.c.solution);ctx.p=p;assert.ok(p.slides>0||p.challenge||siteOnly.has(p.id)||vm.runInContext('LAB_RETIRED[p.id]',ctx));
  for(const t of p.tests){
   ctx.p=p;ctx.t=t;
   vm.runInContext('validateCustomArgs(p,t.args); finalCCase(p,t.args)',ctx);cases++;
@@ -43,14 +45,24 @@ for(const chapter of [1,2,3,4,5]){
  assert.equal(vm.runInContext('orderedChapter(chapterUnderTest).length',ctx),old.length);
 }
 assert.equal(finals.filter(p=>{ctx.p=p;return !vm.runInContext('LAB_RETIRED[p.id]',ctx);}).length,15);
-for(const chapter of [6,7,8,9,10]){
-  assert.equal(finals.filter(p=>p.chapter===chapter&&!p.retired&& !['F06-01-v3','F07-01'].includes(p.id)).length,3);
+for(const chapter of chapters){
+  assert.deepEqual(finals.filter(p=>p.chapter===chapter&&!p.retired).map(p=>p.displayId),[1,2,3].map(i=>`${chapter}-${i}`));
 }
-assert.equal(finals.find(p=>p.id==='F06-03').challenge,true);
-assert.equal(finals.find(p=>p.id==='F07-04').challenge,true);
-assert.equal(finals.find(p=>p.id==='F07-04').slides,null);
-assert.equal(finals.find(p=>p.id==='F07-01').slides,null);
-assert.deepEqual(finals.filter(p=>p.chapter===8).map(p=>p.displayId),['8-1','8-2','8-3']);
-assert.equal(bank.find(p=>p.id==='F08-04').practiceChallenge,true);
-assert.equal(bank.find(p=>p.id==='F08-04').finalExam,false);
+for (const id of ['F06-03','F07-04','F08-04']) {
+ const p=bank.find(p=>p.id===id);
+ assert.equal(p.challenge,true);
+ assert.equal(p.practiceChallenge,true);
+ assert.equal(p.finalExam,false);
+}
+for (const id of siteOnly) {
+ const p=finals.find(p=>p.id===id);
+ assert.equal(p.slides,null);
+ assert.equal(p.sourceFile,null);
+}
+const published=fs.readFileSync(path.join(lab,'../courses/algorithms-2026-final.html'),'utf8');
+const publishedIds=Array.from(published.matchAll(/<article id="problem-((?:[6-9]|10)-[1-3])">/g),m=>m[1]);
+assert.deepEqual(publishedIds,chapters.flatMap(chapter=>[1,2,3].map(i=>`${chapter}-${i}`)));
+for (const p of finals) {
+ assert.ok(published.includes(`href="/algorithm-lab/?chapter=${p.chapter}&amp;problem=${p.displayId}"`),p.displayId);
+}
 console.log(JSON.stringify({activeProblems:15,archivedProblems:8,cases,languageExamples:publicExamples,invalidInputs:invalids.length,chapters:[6,7,8,9,10]}));

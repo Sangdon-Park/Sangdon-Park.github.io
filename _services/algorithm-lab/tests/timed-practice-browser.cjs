@@ -572,11 +572,17 @@ async function run() {
     assert.equal(await page.evaluate(key => localStorage.getItem(key), normalKey), 'normal-draft-sentinel');
     assert.ok(!actions.some(action => ['submit', 'draft', 'ai-hint'].includes(action)));
 
-    await page.goto(base + '/algorithm-lab/?chapter=6');
-    await page.waitForFunction(() => document.querySelectorAll('#problems .problem-id').length === 3);
-    assert.deepEqual(await page.locator('#problems .problem-id').allTextContents(), ['6-2', '6-3', '6-4']);
+    await page.goto(base + '/algorithm-lab/?chapter=6&problem=6-1');
+    await page.waitForFunction(() => document.querySelectorAll('#problems .problem-id').length === 4);
+    assert.deepEqual(await page.locator('#problems .problem-id').allTextContents(), ['6-1', '6-2', '6-3', '6-4']);
+    assert.equal(await page.locator('#title').textContent(), '1부터 n까지의 합');
     assert.equal(await page.locator('#timed-panel').isVisible(), false);
     assert.equal((await colors(page.locator('html')))[0], 'rgb(13, 18, 28)');
+
+    await page.goto(base + '/algorithm-lab/?chapter=7&problem=7-1');
+    await page.waitForFunction(() => document.querySelectorAll('#problems .problem-id').length === 7);
+    assert.equal(await page.locator('#problems .problem-id').first().textContent(), '7-1');
+    assert.equal(await page.locator('#title').textContent(), '카드를 순서 있게 놓는 경우의 수');
 
     await page.goto(base + '/algorithm-lab/admin.html?view=timed');
     await page.locator('#admin-login-panel').waitFor();

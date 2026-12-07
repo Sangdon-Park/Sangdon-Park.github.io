@@ -5,7 +5,7 @@
 The student entry is `/algorithm-lab/?mode=timed`. A session stays open until final
 submission. Students can restart with the existing answers or open a fresh workspace.
 Previous submissions can be reviewed and downloaded in the same browser. Practice
-includes problems 1–3 in Chapters 6–10, including the archived 6-1 and 7-1 definitions.
+includes problems 1–3 in Chapters 6–10, matching the published final-exam list.
 Code and test results are saved locally per account. Each practice problem
 publishes the same cases used for sample runs and grading. Each case counts
 equally within its problem, and each problem counts equally toward the
@@ -75,16 +75,14 @@ subset lines, and 15/15 C coloring lines, including block boundaries.
 The reference functions and practice tests are unchanged. Duplicate embedded
 images are shared without changing pixels, reducing the PPTX download size.
 
-## Final coding practice: Chapters 6–11 (2026-11-02)
+## Final coding practice: Chapters 6–10
 
-The student catalog has 22 active tasks. Chapters 6 and 7 each have two core tasks
-and one challenge; Chapters 8–11 retain four tasks each. The announced final exam
-selects 10 tasks and evaluates code execution results.
+The final exam selects 10 tasks from problems 1–3 in each of Chapters 6–10.
+The fourth problem in each chapter and problems 7-5 through 7-7 are extra practice.
 
-`algorithm-lab/final-problems.json` retains the old 6-1 and 7-1 records for saved
-work and grading compatibility. `LAB_RETIRED` hides their stable IDs
-`F06-01-v3` and `F07-01` from navigation and redirects saved links to the first
-active task in the chapter. Existing answers and results remain exportable.
+Problems 6-1 and 7-1 appear in both student practice modes and in the published list.
+Their problem IDs remain `F06-01-v3` and `F07-01`, so existing answers and scores
+use the same records. These two problems have no lecture slide references.
 No database migration or student-record change is needed for this catalog update.
 
 The 39-slide Chapter 6 PPTX/PDF covers 6-2 and 6-3 through illustrated paths,
