@@ -305,6 +305,9 @@ test('40 active students have independent hints, two tabs share the same server 
   const browserPreflight = await preflight('https://sangdon-park.github.io');
   assert.equal(browserPreflight.status,204);
   assert.equal(browserPreflight.headers.get('Access-Control-Max-Age'),'600');
+  const backupPreflight = await preflight('https://sangdon-park.vercel.app');
+  assert.equal(backupPreflight.status,204);
+  assert.equal(backupPreflight.headers.get('Access-Control-Allow-Origin'),'https://sangdon-park.vercel.app');
   assert.equal((await preflight('https://different.example')).status,403);
   assert.equal(initial.attempt, 1);
   assert.equal(initial.finishedAt, null);

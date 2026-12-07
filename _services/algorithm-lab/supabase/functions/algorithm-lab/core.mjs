@@ -34,7 +34,7 @@ export function submission(body){
     report:{error,passed,total,rows:Array.isArray(report.rows)?report.rows.slice(0,total).map(r=>({number:r.number,ok:!!r.ok,message:String(r.message||'').slice(0,500)})):[]}};
 }
 export function createHandler({env,fetcher=fetch}){
-  const origins=new Set(['https://sangdon-park.github.io']);
+  const origins=new Set(['https://sangdon-park.github.io','https://sangdon-park.vercel.app']);
   const url=env('SUPABASE_URL'),key=env('SUPABASE_SERVICE_ROLE_KEY');
   async function db(path,method='GET',body,prefer='return=representation'){
     const response=await fetcher(url+'/rest/v1/'+path,{method,headers:{apikey:key,Authorization:'Bearer '+key,'Content-Type':'application/json',Prefer:prefer},body:body===undefined?undefined:JSON.stringify(body)});
