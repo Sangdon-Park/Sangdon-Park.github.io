@@ -9,7 +9,6 @@ const bank=['problems.json','chapter-02.json','exercise-problems.json','final-pr
 const finals=bank.filter(p=>p.finalExam);
 const practice=bank.filter(p=>p.finalExam||p.practiceChallenge);
 const chapters=[6,7,8,9,10];
-const siteOnly=new Set(['F06-01-v3','F07-01']);
 const ctx=vm.createContext({timedMode:false,bank,localStorage:{getItem:()=>null}});
 for(const file of ['problem-catalog.js','final-exam-contracts.js','custom-inputs.js','custom-c-harness.js','java-problems.js','examples.js'])vm.runInContext(read(file),ctx);
 vm.runInContext(read('app.js').split('function persist()')[0],ctx);vm.runInContext('problems=bank',ctx);
@@ -21,7 +20,7 @@ for(const chapter of chapters){
 let publicExamples=0,cases=0;
 for(const p of practice){
  assert.equal(TOTALS[p.id],p.tests.length);
- assert.ok(!p.exercise);assert.ok(p.solution);assert.ok(p.c.solution);ctx.p=p;assert.ok(p.slides>0||p.challenge||siteOnly.has(p.id)||vm.runInContext('LAB_RETIRED[p.id]',ctx));
+ assert.ok(!p.exercise);assert.ok(p.solution);assert.ok(p.c.solution);ctx.p=p;assert.ok(p.slides>0||p.challenge||vm.runInContext('LAB_RETIRED[p.id]',ctx));
  for(const t of p.tests){
   ctx.p=p;ctx.t=t;
   vm.runInContext('validateCustomArgs(p,t.args); finalCCase(p,t.args)',ctx);cases++;
@@ -54,10 +53,13 @@ for (const id of ['F06-03','F07-04','F08-04']) {
  assert.equal(p.practiceChallenge,true);
  assert.equal(p.finalExam,false);
 }
-for (const id of siteOnly) {
+for (const [id,file,page] of [
+ ['F06-01-v3','6장_동적계획법.pptx',43],
+ ['F07-01','7장_백트래킹_기법.pptx',112],
+]) {
  const p=finals.find(p=>p.id===id);
- assert.equal(p.slides,null);
- assert.equal(p.sourceFile,null);
+ assert.equal(p.slides,page);
+ assert.equal(p.sourceFile,file);
 }
 const published=fs.readFileSync(path.join(lab,'../courses/algorithms-2026-final.html'),'utf8');
 const publishedIds=Array.from(published.matchAll(/<article id="problem-((?:[6-9]|10)-[1-3])">/g),m=>m[1]);

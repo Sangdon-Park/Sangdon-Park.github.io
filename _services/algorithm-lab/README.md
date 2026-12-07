@@ -55,11 +55,11 @@ and the local save queue. The browser suite intercepts every classroom API call.
 
 ## Chapter 7 visual lecture (2026-11-03)
 
-The 108-slide lecture teaches the phone-keypad introduction, 7-2 subset sum
+The original 108 slides teach the phone-keypad introduction, 7-2 subset sum
 count, and 7-3 graph coloring. Each problem keeps its Python walkthrough
-immediately before its C walkthrough. The 7-1 and 7-4 exercises remain excluded
-from the lecture; 7-4 is still a site-only challenge. Concrete problem statements start on
-slides 3, 12, and 67. Every slide includes a Korean read-aloud script.
+immediately before its C walkthrough. The added 7-1 walkthrough occupies
+slides 109–113. Problem 7-4 continues as a challenge on the practice site.
+The full deck includes Korean read-aloud scripts.
 
 The function examples distinguish the chosen values, current sum, next array
 position, and returned count using arrow-linked drawings. Empty, chosen-2,
@@ -82,14 +82,16 @@ The fourth problem in each chapter and problems 7-5 through 7-7 are extra practi
 
 Problems 6-1 and 7-1 appear in both student practice modes and in the published list.
 Their problem IDs remain `F06-01-v3` and `F07-01`, so existing answers and scores
-use the same records. These two problems have no lecture slide references.
+use the same records. Their lecture walkthroughs are at the end of each deck.
+The Python/C solutions are on slides 43–44 of Chapter 6 and 112–113 of Chapter 7.
 No database migration or student-record change is needed for this catalog update.
 
-The 39-slide Chapter 6 PPTX/PDF covers 6-2 and 6-3 through illustrated paths,
-recursion, and contiguous intervals without tables. Their Python reference code
-starts on slides 17 and 35. The challenge has no PPTX slide reference. It remains
-available on the practice site with the original function and tests. Top-down,
-bottom-up, memoization, Python dictionaries, and C integer types remain covered.
+The Chapter 6 PPTX/PDF covers 6-2 and 6-3 through illustrated paths,
+recursion, and contiguous intervals. Their Python reference code starts on
+slides 17 and 35. The 6-1 walkthrough occupies slides 40–44.
+The challenge remains available on the practice site with the original function
+and tests. Top-down, bottom-up, memoization, Python dictionaries, and C integer
+types remain covered.
 The stair task accepts heights 1–90 and explicitly requests bottom-up loops.
 Start with one way for height 1 and two ways for height 2, then iterate from 3.
 Height 0 is rejected by the input validator and is absent from the seven tests.
