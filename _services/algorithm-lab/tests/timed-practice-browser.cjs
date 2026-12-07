@@ -138,7 +138,7 @@ async function run() {
         assert.equal(body.trigger, 'click');
         assert.doesNotMatch(JSON.stringify(body), /학번|로컬검증|00000000/);
         assert.ok(now >= next && !finished);
-        next = now + 20_000;
+        next = now + 10_000;
         const count = hintRequests.length;
         if (count === 2) {
           assert.equal(body.problem, 'F06-01-v3');
@@ -301,6 +301,7 @@ async function run() {
     await question(1).click();
     await advance(1_000);
     assert.equal(countHints(), 0);
+    await page.evaluate(() => localStorage.setItem(timedCacheKey() + ':hint-slot', String(Date.now() + 20_000)));
     assert.equal(await hintButton.isEnabled(), true);
     assert.equal(await hintButton.innerText(), '한 줄 힌트 받기');
     await hintButton.click();
@@ -313,10 +314,11 @@ async function run() {
     assert.equal(await hintButton.isDisabled(), true);
     await questionInput.fill(hintQuestion);
     assert.equal(await hintButton.innerText(), 'AI에 질문하기');
-    await advance(19_000);
+    await advance(9_000);
     assert.equal(await hintButton.isDisabled(), true);
-    await advance(21_250);
+    await advance(2_250);
     assert.equal(countHints(), 1, 'Cooldown completion must not request another hint.');
+    assert.equal(await hintButton.isEnabled(), true);
     await hintButton.click();
     assert.equal(await page.locator('#timed-hint-next').innerText(), 'AI가 답변을 준비하고 있습니다.');
     assert.match(await page.locator('#timed-hint').innerText(), /total을 0으로 시작/);
@@ -328,7 +330,7 @@ async function run() {
     await question(2).click();
     assert.equal(await questionInput.inputValue(), '');
     await question(1).click();
-    await advance(21_250);
+    await advance(11_250);
     await hintButton.click();
     await page.waitForFunction(() => !timed.hintRequest && timed.hints['F06-01-v3']?.hintId === 1);
     assert.equal(await page.locator('#timed-hint-caption').innerText(), '기본 한 줄 힌트');
@@ -338,7 +340,7 @@ async function run() {
     await question(15).click();
     assert.equal(await questionInput.inputValue(), '');
     assert.equal(await page.evaluate(() => getCode() === starter(problems[index])), true);
-    await advance(21_250);
+    await advance(11_250);
     await hintButton.click();
     await page.waitForFunction(() => timed.hintRequest?.preview?.hintId === 0);
     assert.match(await page.locator('#timed-hint').innerText(), /current는 현재 비용.*새 비용이 8/);
@@ -346,7 +348,7 @@ async function run() {
     releaseStarter();
     await page.waitForFunction(() => !timed.hintRequest);
     assert.equal(hintRequests.at(-1).execution, 'starter');
-    await advance(19_000);
+    await advance(9_000);
     assert.equal(await hintButton.isDisabled(), true);
     assert.equal(countHints(), 4);
     await advance(2_250);
@@ -362,7 +364,7 @@ async function run() {
     assert.equal(hintRequests.at(-1).starterDetail, true);
     await page.evaluate(() => editor.setValue(
       'def accept_move(current, candidate, temp, u):\n    if candidate <= current:\n        return 1\n'));
-    await advance(21_250);
+    await advance(11_250);
     await hintButton.click();
     await page.waitForFunction(() => !timed.hintRequest);
     assert.equal(hintRequests.at(-1).execution, 'none');
@@ -375,7 +377,7 @@ async function run() {
         await page.locator('#language').selectOption(lang);
         assert.equal(await page.evaluate(() => getCode() === starter(problems[index])), true);
       }
-      await advance(21_250);
+      await advance(11_250);
       await hintButton.click();
       await page.waitForFunction(() => !timed.hintRequest);
       const {problem, language, execution, previous} = hintRequests.at(-1);
@@ -384,7 +386,7 @@ async function run() {
       assert.match(await page.locator('#timed-hint').innerText(), /새 비용이 8/);
       assert.equal(await page.locator('#timed-hint-syntax').textContent(), lang === 'python'
         ? 'if candidate <= current:\n    return 1' : 'if (candidate <= current) return 1;');
-      await advance(21_250);
+      await advance(11_250);
       await hintButton.click();
       await page.waitForFunction(() => !timed.hintRequest);
       assert.equal(hintRequests.at(-1).starterDetail, true);

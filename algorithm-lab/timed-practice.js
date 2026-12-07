@@ -1,6 +1,7 @@
 const timedMode = document.documentElement.classList.contains('timed-exam');
 const timedLanguages = ['python', 'c', 'java'];
 const timedStarterDetailId = 4;
+const timedHintIntervalMs = 10_000;
 const timedFullscreenBrowserNote = '전체 화면을 지원하는 브라우저에서 이 페이지를 열어 주세요.';
 const timedSubmissionStorageNote = '이 브라우저에 제출 기록을 저장하지 못했습니다. 답안·결과를 내려받을 수 있습니다.';
 const timed = {
@@ -82,7 +83,7 @@ function timedLoadDraft() {
 }
 
 function timedHintSlotKey() {
-  return timedCacheKey() + ':hint-slot';
+  return timedCacheKey() + ':hint-slot:' + timedHintIntervalMs;
 }
 
 function timedSharedHintSlot() {
@@ -559,7 +560,7 @@ async function timedRequestHint() {
   timed.hintNote = '';
   timed.hintRequest = request;
   timed.pending = 'hint';
-  timedHoldHintSlot(timedNow() + 20_000);
+  timedHoldHintSlot(timedNow() + timedHintIntervalMs);
   timedUpdate();
   try {
     const data = await labRequest('timed-practice-hint', {
@@ -582,7 +583,7 @@ async function timedRequestHint() {
     }
   } catch (error) {
     if (timed.hintRequest === request) {
-      if (error.retryAfter) timedHoldHintSlot(timedNow() + Math.max(20, error.retryAfter) * 1000);
+      if (error.retryAfter) timedHoldHintSlot(timedNow() + Math.max(timedHintIntervalMs, error.retryAfter * 1000));
       timed.hintNote = question ? '답변을 받지 못했습니다. 다시 눌러 주세요.'
         : '힌트 요청을 확인하지 못했습니다. 다시 눌러 주세요.';
     }

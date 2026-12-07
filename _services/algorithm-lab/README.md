@@ -21,13 +21,14 @@ Standard processing. Luna has a 4,096-token generation limit including reasoning
 Students can enter a question of up to 200 characters and click **AI에 질문하기**.
 OpenAI receives the question, an excerpt of the current code, the problem topic,
 and a short execution signal. A blank question shows a prepared hint immediately.
-Both paths share a 20-second interval between accepted requests across tabs.
+Both paths share a 10-second interval between accepted requests across tabs.
 
 Apply `supabase/migrations/20261206090000_timed_practice.sql`,
 `supabase/migrations/20261206133800_timed_manual_hints.sql`,
 `supabase/migrations/20261206160000_practice_remove_time_limit.sql`,
-`supabase/migrations/20261206170000_practice_fresh_restart.sql`, and
-`supabase/migrations/20261207090000_practice_admin_scores.sql`, deploy the
+`supabase/migrations/20261206170000_practice_fresh_restart.sql`,
+`supabase/migrations/20261207090000_practice_admin_scores.sql`, and
+`supabase/migrations/20261207100000_practice_hint_cooldown.sql`, deploy the
 `algorithm-lab` Edge Function, and publish the static files. Verify with
 `node --test _services/algorithm-lab/tests/timed-practice.mjs` and
 `node _services/algorithm-lab/tests/timed-practice-browser.cjs`. The browser test

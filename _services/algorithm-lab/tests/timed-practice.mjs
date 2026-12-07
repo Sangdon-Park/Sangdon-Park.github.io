@@ -287,7 +287,7 @@ test('40 active students have independent hints, two tabs share the same server 
     if (p_action === 'hint') hintClaims++;
     if (state === 'active' && p_action === 'hint' && matches) {
       state = now < run.next ? 'wait' : 'claimed';
-      if (state === 'claimed') run.next = now + 20_000;
+      if (state === 'claimed') run.next = now + 10_000;
     }
     const iso = value => new Date(value).toISOString();
     return Response.json({state, serverNow: iso(now), attempt: run.attempt, answerAttempt: run.answerAttempt, startedAt: iso(run.started),
@@ -334,12 +334,15 @@ test('40 active students have independent hints, two tabs share the same server 
   assert.equal((await (await request(tokens[0], 'hint', {...typed, trigger: 'click'})).json()).state, 'wait');
   const nextStarterHint = {...basic, previous: 0, starterDetail: true};
   assert.equal((await (await request(tokens[0], 'hint', nextStarterHint)).json()).state, 'wait');
-  now += 20_000;
+  now += 9_999;
+  assert.equal((await (await request(tokens[0], 'hint', nextStarterHint)).json()).state, 'wait');
+  now++;
   const guide = await (await request(tokens[0], 'hint', nextStarterHint)).json();
   assert.equal(guide.state, 'claimed');
   assert.equal(guide.source, 'basic');
   assert.equal(guide.hintId, timedStarterDetailId);
   assert.equal(guide.syntax, '    if candidate <= current:\n        return 1');
+  assert.equal(Date.parse(guide.nextHintAt), now + 10_000);
   assert.equal(usage, 20);
   assert.equal(providerBudget, 20);
   const bad = await request(tokens[0], 'hint', {...clicked, problem: 'F07-04'});
@@ -352,7 +355,7 @@ test('40 active students have independent hints, two tabs share the same server 
   assert.equal(afterThreeHours.state, 'claimed');
   const firstFinish = await (await request(tokens[0], 'finish', {attempt:1})).json();
   assert.equal(firstFinish.finishedAt, new Date(now).toISOString());
-  now += 20_000;
+  now += 10_000;
   assert.equal((await (await request(tokens[0], 'hint', clicked)).json()).state, 'complete');
   assert.equal((await request(tokens[0], 'restart')).status, 400);
   const restarted = await Promise.all([1, 1].map(async attempt =>
