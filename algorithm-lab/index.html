@@ -102,11 +102,11 @@
   </section></main>
   <footer>로그인하면 학번·이름·반·코드·채점 기록이 수업 진행 확인을 위해 교수님께 공유됩니다. 반·학번·이름 입력 후 실습할 수 있습니다. 연결이 끊기면 기록을 이 브라우저에 보관하고 연결 복구 후 다시 전송합니다. 브라우저 채점 결과를 기록하는 수업용 실습이며 감독 시험용 서버 채점은 아닙니다. <a href="https://sangdon-park.github.io">홈페이지</a> · <a href="vendor/wasm-clang/UPSTREAM.txt">C 실행 환경 출처·라이선스</a> · <a href="vendor/java/README.md">Java runtime · licenses</a></footer>
   <dialog id="section-dialog"><div class="dialog-heading"><h2>분반 변경</h2><button id="section-close" type="button">닫기</button></div><p>작성한 코드와 풀이·제출 기록을 유지하면서 분반을 변경합니다.</p><form id="section-form"><label for="section-select">이동할 분반</label><select id="section-select"><option value="01">알고리즘 01반</option><option value="02">알고리즘 02반</option></select><p id="section-message" role="alert"></p><button id="section-submit" class="primary" type="submit">변경하기</button></form></dialog>
-  <dialog id="account-dialog"><div class="dialog-heading"><h2>실습 시작</h2><button id="account-close" type="button" aria-label="닫기">✕</button></div><p id="account-description">반·학번·이름을 입력하면 바로 시작합니다. 답안과 진행 상황은 교수님께 공유됩니다.</p><form id="account-form"><div class="form-columns"><label>반<select id="account-section"><option value="01">알고리즘 01반</option><option value="02">알고리즘 02반</option></select></label><label>학번<input id="account-number" inputmode="numeric" pattern="[0-9]{6,12}" required autocomplete="username" maxlength="12"></label></div><label>이름<input id="account-name" maxlength="40" required autocomplete="name"></label><p id="account-message" role="alert"></p><button id="account-submit" class="primary" type="submit">실습 시작하기</button></form><p id="account-help" class="dialog-note">다음에도 같은 반·학번·이름을 입력하면 이어서 풀 수 있습니다. 이전 답안은 시작 후 ‘기존 답안 가져오기’로 옮기세요.</p></dialog>
+  <dialog id="account-dialog"><div class="dialog-heading"><h2>실습 시작</h2><button id="account-close" type="button" aria-label="닫기">✕</button></div><p id="account-description">반·학번·이름을 입력하면 바로 시작합니다. 답안과 진행 상황은 교수님께 공유됩니다.</p><form id="account-form"><div class="form-columns"><label>반<select id="account-section"><option value="01">알고리즘 01반</option><option value="02">알고리즘 02반</option></select></label><label>학번<input id="account-number" inputmode="numeric" pattern="[0-9]{6,12}" required autocomplete="username" maxlength="12"></label></div><label>이름<input id="account-name" maxlength="40" required autocomplete="name"></label><p id="account-message" role="alert"></p><button id="account-submit" class="primary" type="submit">실습 시작하기</button></form><p id="account-help" class="dialog-note">다음에도 같은 반·학번·이름을 입력하면 이어서 풀 수 있습니다. 이전 답안은 시작 후 ‘기존 답안 가져오기’로 옮기세요.</p><a id="timed-teacher-entry" href="admin.html?view=timed" hidden>교수자 · 실전 연습 현황 ↗</a></dialog>
   <dialog id="timed-end-confirm" aria-labelledby="timed-end-title">
     <h2 id="timed-end-title">최종 제출하시겠습니까?</h2>
     <p id="timed-confirm-count"></p>
-    <p>제출하면 연습이 끝납니다. 저장한 코드와 채점 결과는 계속 확인할 수 있습니다.</p>
+    <p>제출하면 점수와 회차가 교수님께 공유됩니다. 작성한 코드와 채점 결과는 이 브라우저에서 계속 확인할 수 있습니다.</p>
     <div class="dialog-actions"><button id="timed-return" type="button" autofocus>계속 풀기</button><button id="timed-confirm-end" class="primary" type="button">최종 제출</button></div>
   </dialog>
   <dialog id="timed-focus-dialog" aria-labelledby="timed-focus-title">
@@ -144,7 +144,7 @@
   <script src="vendor/codemirror/closebrackets.js"></script>
   <script src="vendor/codemirror/comment.js"></script>
   <script src="editor.js?v=20260922-java"></script>
-  <script src="timed-practice.js?v=20261206-starter-details"></script>
+  <script src="timed-practice.js?v=20261207-admin-scores"></script>
   <script src="cloud.js?v=20261206-fresh-retry"></script>
   <script src="compact-layout.js?v=20260922-java"></script>
   <script src="workspace-layout.js?v=20260922-java"></script>

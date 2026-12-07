@@ -9,8 +9,11 @@ includes problems 1–3 in Chapters 6–10, including the archived 6-1 and 7-1 d
 Code and test results are saved locally per account. Each practice problem
 publishes the same cases used for sample runs and grading. Each case counts
 equally within its problem, and each problem counts equally toward the
-100-point total. The browser runs Python, C, or Java locally. The server
-stores the start, final submission time, and hint usage for each session.
+100-point total. The browser runs Python, C, or Java locally. The server stores
+each attempt's start, final submission, hint usage, and submitted score summary.
+Open `/algorithm-lab/admin.html?view=timed` with the existing admin password to
+see the current practice status, latest and highest scores, and retry history.
+Browser-held submission scores can sync on a later visit from that browser.
 
 Set `ALGOLAB_TIMED_OPENAI_API_KEY` in the project's Edge Function secrets.
 `ALGOLAB_TIMED_OPENAI_MODEL` defaults to `gpt-6-luna` with medium reasoning and
@@ -22,8 +25,9 @@ Both paths share a 20-second interval between accepted requests across tabs.
 
 Apply `supabase/migrations/20261206090000_timed_practice.sql`,
 `supabase/migrations/20261206133800_timed_manual_hints.sql`,
-`supabase/migrations/20261206160000_practice_remove_time_limit.sql`, and
-`supabase/migrations/20261206170000_practice_fresh_restart.sql`, deploy the
+`supabase/migrations/20261206160000_practice_remove_time_limit.sql`,
+`supabase/migrations/20261206170000_practice_fresh_restart.sql`, and
+`supabase/migrations/20261207090000_practice_admin_scores.sql`, deploy the
 `algorithm-lab` Edge Function, and publish the static files. Verify with
 `node --test _services/algorithm-lab/tests/timed-practice.mjs` and
 `node _services/algorithm-lab/tests/timed-practice-browser.cjs`. The browser test

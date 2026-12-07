@@ -192,6 +192,59 @@ test('timed sign-in returns the timer with the account in one response', async (
   assert.ok(!requests.some(route => /(dju_algolab_drafts|dju_algolab_passed)$/.test(route)));
 });
 
+test('practice scores use the authenticated student and the dashboard requires the admin role', async () => {
+  const studentToken = 'a1'.repeat(32), adminToken = 'b1'.repeat(32);
+  const hash = async value => Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))).toString('hex');
+  const studentHash = await hash(studentToken), adminHash = await hash(adminToken);
+  const studentId = 'example-student';
+  const startedAt = '2026-12-07T01:00:00.123456+00:00', finishedAt = '2026-12-07T01:10:00.987654+00:00';
+  const run = {state:'complete', attempt:2, answerAttempt:1, startedAt, finishedAt, scoreSaved:true};
+  const dashboard = {students:[{name:'테스트', attempts:[{...run, score:0, solved:0}]}], updated_at:finishedAt};
+  const rpcCalls = [];
+  const fixture = createHandler({env, fetcher:async (value, options) => {
+    const url = new URL(value);
+    if (url.pathname.endsWith('/dju_algolab_sessions')) {
+      const tokenHash = url.searchParams.get('token_hash');
+      if (tokenHash === 'eq.' + studentHash) return Response.json([{role:'student',student_id:studentId,token_hash:studentHash}]);
+      if (tokenHash === 'eq.' + adminHash) return Response.json([{role:'admin',token_hash:adminHash}]);
+      return Response.json([]);
+    }
+    const rpc = url.pathname.split('/').at(-1);
+    if (rpc === 'dju_algolab_rate_limit') return Response.json(true);
+    rpcCalls.push([rpc, JSON.parse(options.body)]);
+    if (rpc === 'dju_algolab_timed_submit') return Response.json(run);
+    if (rpc === 'dju_algolab_timed_restore_scores') return Response.json(1);
+    if (rpc === 'dju_algolab_timed_dashboard') return Response.json(dashboard);
+    assert.fail('Unexpected request ' + url.pathname);
+  }});
+  const request = (action, token, body = {}) => fixture(new Request('https://practice.example/', {
+    method:'POST', headers:{Authorization:'Bearer ' + token}, body:JSON.stringify({action, ...body}),
+  }));
+  const identity = {p_student:studentId, p_edition:TIMED_EDITION};
+  assert.equal((await request('admin-timed-dashboard', studentToken)).status, 403);
+  assert.equal((await request('admin-timed-dashboard', '')).status, 401);
+  assert.equal((await request('timed-practice-finish', studentToken, {attempt:2, answerAttempt:1,
+    result:{score:100.1, solved:15}})).status, 400);
+  assert.equal((await request('timed-practice-finish', studentToken, {attempt:2,
+    result:{score:0, solved:0}})).status, 400);
+  const history = {attempt:1, answerAttempt:1, startedAt, finishedAt, score:6.7, solved:1};
+  assert.equal((await request('timed-practice-restore-scores', studentToken, {scores:[history, history]})).status, 400);
+  assert.deepEqual(rpcCalls, []);
+  const finished = await request('timed-practice-finish', studentToken, {
+    attempt:2, answerAttempt:1, student_id:'someone-else', result:{score:0, solved:0, code:'not needed'},
+  });
+  assert.deepEqual(await finished.json(), run);
+  const restored = await request('timed-practice-restore-scores', studentToken, {scores:[history]});
+  assert.deepEqual(await restored.json(), {saved:1});
+  assert.deepEqual(await (await request('admin-timed-dashboard', adminToken)).json(), dashboard);
+  assert.deepEqual(rpcCalls, [
+    ['dju_algolab_timed_submit',{...identity,p_attempt:2,p_answer_attempt:1,p_score:0,p_solved:0}],
+    ['dju_algolab_timed_restore_scores',{...identity,p_scores:[{attempt:1,answer_attempt:1,
+      started_at:startedAt,finished_at:finishedAt,score:6.7,solved:1}]}],
+    ['dju_algolab_timed_dashboard',{p_edition:TIMED_EDITION}],
+  ]);
+});
+
 test('40 active students have independent hints, two tabs share the same server slot', async () => {
   const examStart = Date.parse('2026-12-07T10:00:00+09:00');
   let now = examStart;

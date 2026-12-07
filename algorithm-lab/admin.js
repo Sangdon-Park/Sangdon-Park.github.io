@@ -1,7 +1,8 @@
 const $=id=>document.getElementById(id),API='https://tltrbkttwzvwghaplurl.supabase.co/functions/v1/algorithm-lab';
+const timedAdminView = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('view') === 'timed';
 let token=sessionStorage.getItem('dju-algolab-admin')||'',students=[],section='all',detail=null,choices=[],refreshing=false,detailProblemId=null;
 async function request(action,body={}){const response=await fetch(API,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({action,...body}),signal:AbortSignal.timeout(20000)});const data=await response.json();if(!response.ok){if(response.status===401&&action!=='admin-login')signOut();throw Error(T(data.error)||T('요청 실패'));}return data;}
-function signOut(){token='';students=[];detail=null;choices=[];detailProblemId=null;sessionStorage.removeItem('dju-algolab-admin');$('admin-workspace').hidden=true;$('admin-login-panel').hidden=false;for(const d of document.querySelectorAll('dialog[open]'))d.close();for(const id of ['student-rows','student-cards','detail-title','detail-summary','detail-grid','submission-code','submission-report','submission-select','submission-meta','problem-cards','problem-student-rows','problem-detail-title','problem-detail-summary','problem-overview-summary'])$(id).replaceChildren();}
+function signOut(){token='';students=[];detail=null;choices=[];detailProblemId=null;sessionStorage.removeItem('dju-algolab-admin');$('admin-workspace').hidden=true;$('admin-login-panel').hidden=false;for(const d of document.querySelectorAll('dialog[open]'))d.close();for(const id of ['student-rows','student-cards','detail-title','detail-summary','detail-grid','submission-code','submission-report','submission-select','submission-meta','problem-cards','problem-student-rows','problem-detail-title','problem-detail-summary','problem-overview-summary'])$(id).replaceChildren();if(timedAdminView)clearTimedAdminData();}
 const selectedProblems=()=>adminProblemCatalog.filter(p=>$('admin-chapter').value==='all'||p.chapter===Number($('admin-chapter').value));
 const selectedIds=()=>selectedProblems().map(p=>p.id);
 const selectedTotal=()=>selectedIds().length;
@@ -155,7 +156,29 @@ function render(){
  renderProblems();
  $('admin-empty').hidden=studentView==='problems'||rows.length>0;$('admin-empty').textContent=students.length?T('조건에 맞는 학생이 없습니다.'):T('아직 등록한 학생이 없습니다. 학생들에게 실습 링크를 안내하세요. 반·학번·이름만 입력하면 됩니다.');
 }
-async function refresh(){if(refreshing||!token)return;const activeToken=token;refreshing=true;$('admin-refresh').disabled=true;try{await loadAdminProblemCatalog();const data=await request('admin-dashboard');if(token!==activeToken)return;students=data.students;$('updated-at').textContent=T('최근 갱신 ')+new Date(data.updated_at).toLocaleTimeString(UI_DATE_LOCALE);$('admin-status').textContent='';render();}catch(error){$('admin-status').textContent=error.message;}finally{refreshing=false;$('admin-refresh').disabled=false;}}
+async function refresh() {
+  if (refreshing || !token) return;
+  const activeToken = token;
+  refreshing = true;
+  $('admin-refresh').disabled = true;
+  try {
+    if (!timedAdminView) await loadAdminProblemCatalog();
+    const data = await request(timedAdminView ? 'admin-timed-dashboard' : 'admin-dashboard');
+    if (token !== activeToken) return;
+    $('updated-at').textContent = T('최근 갱신 ') + new Date(data.updated_at).toLocaleTimeString(UI_DATE_LOCALE);
+    $('admin-status').textContent = '';
+    if (timedAdminView) saveTimedAdminData(data);
+    else {
+      students = data.students;
+      render();
+    }
+  } catch (error) {
+    if (token === activeToken) $('admin-status').textContent = error.message;
+  } finally {
+    refreshing = false;
+    $('admin-refresh').disabled = false;
+  }
+}
 $('admin-login-form').onsubmit=async event=>{event.preventDefault();$('admin-login-submit').disabled=true;try{const data=await request('admin-login',{password:$('admin-password').value});token=data.token;sessionStorage.setItem('dju-algolab-admin',token);$('admin-password').value='';$('admin-login-panel').hidden=true;$('admin-workspace').hidden=false;await refresh();}catch(error){$('admin-login-error').textContent=error.message;}finally{$('admin-login-submit').disabled=false;}};
 $('admin-logout').onclick=async()=>{try{await request('logout');}catch{}signOut();};
 for(const button of document.querySelectorAll('[data-section]'))button.onclick=()=>{section=button.dataset.section;for(const b of document.querySelectorAll('[data-section]'))b.setAttribute('aria-pressed',String(b===button));render();};
@@ -182,5 +205,16 @@ function passwordDialog(){$('password-form').reset();$('password-error').textCon
 $('admin-change-password').onclick=passwordDialog;$('password-cancel').onclick=()=>$('password-dialog').close();
 $('password-form').onsubmit=async event=>{event.preventDefault();$('password-submit').disabled=true;try{await request('admin-password',{password:$('new-password').value});$('password-dialog').close();signOut();$('admin-login-error').textContent=T('비밀번호를 변경했습니다. 새 비밀번호로 로그인하세요.');}catch(error){$('password-error').textContent=error.message;}finally{$('password-submit').disabled=false;}};
 $('admin-csv').onclick=()=>{if(studentView==='problems'){exportProblemRows(visibleProblems().flatMap(summary=>summary.rows.map(row=>({problem:summary.problem,...row}))),T('알고리즘_문제별_진행현황_')+section+'.csv');return;}const quote=value=>'"'+String(value).replace(/^[=+@\-\t\r]/,"'$&").replaceAll('"','""')+'"';const lines=[[T('반'),T('학번'),T('이름'),T('해결 문제'),T('총 문제'),T('채점 제출'),T('최근 활동')],...sortedStudents().map(s=>[s.section,s.student_no,s.name,s.solved,selectedTotal(),s.attempts,s.last_seen])].map(row=>row.map(quote).join(',')).join('\r\n');const url=URL.createObjectURL(new Blob(['\ufeff'+lines],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download=T('알고리즘_진행현황_')+section+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
-if(typeof window!=='undefined')loadAdminProblemCatalog().then(()=>{if(token)render();}).catch(error=>{$('admin-status').textContent=error.message;});
+if (typeof window !== 'undefined') {
+  $('admin-standard-view').hidden = timedAdminView;
+  $('admin-timed-view').hidden = !timedAdminView;
+  $(timedAdminView ? 'timed-admin-link' : 'standard-admin-link').setAttribute('aria-current', 'page');
+  if (timedAdminView) {
+    $('admin-heading').textContent = '실전 코딩 연습 현황';
+    bindTimedAdmin();
+  } else {
+    loadAdminProblemCatalog().then(() => { if (token) render(); })
+      .catch(error => { $('admin-status').textContent = error.message; });
+  }
+}
 if(token){$('admin-login-panel').hidden=true;$('admin-workspace').hidden=false;refresh();}

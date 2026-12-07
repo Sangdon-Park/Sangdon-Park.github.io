@@ -5,9 +5,10 @@ export {timedProblemIds};
 const defaultModel = 'gpt-6-luna';
 const dailyBudget = 24_000;
 const restartActions = new Set(['restart', 'restart-fresh']);
-const actions = new Set(['status', 'start', ...restartActions, 'hint', 'finish']);
+const actions = new Set(['status', 'start', ...restartActions, 'hint', 'finish', 'restore-scores']);
 const languages = new Set(['python', 'c', 'java']);
 const problemIds = new Set(timedProblemIds);
+const serverTimestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
 const questionInstructions = [
   'Answer the student’s actual question in one or two short Korean sentences, up to 140 characters.',
   'Write the explanation and its matching code example together. The id only tracks exercise progress.',
@@ -25,6 +26,35 @@ const questionInstructions = [
 
 export function timedHintKey(env) {
   return env('ALGOLAB_TIMED_OPENAI_API_KEY') || env('OPENAI_API_KEY');
+}
+
+function practiceScore(value, fail) {
+  const {score, solved} = value || {};
+  if (!Number.isFinite(score) || score < 0 || score > 100 || score !== Math.round(score * 10) / 10
+      || !Number.isInteger(solved) || solved < 0 || solved > problemIds.size) {
+    fail(400, '실전 연습 점수 형식이 올바르지 않습니다.');
+  }
+  return {score, solved};
+}
+
+function practiceHistory(records, fail) {
+  if (!Array.isArray(records) || !records.length || records.length > 50) {
+    fail(400, '실전 연습 제출 이력을 확인해 주세요.');
+  }
+  const attempts = new Set();
+  return records.map(record => {
+    const {attempt, answerAttempt, startedAt, finishedAt} = record || {};
+    if (!Number.isInteger(attempt) || attempt < 1 || attempt > 2_147_483_647 || attempts.has(attempt)
+        || !Number.isInteger(answerAttempt) || answerAttempt < 1 || answerAttempt > attempt
+        || ![startedAt, finishedAt].every(value => typeof value === 'string'
+          && serverTimestamp.test(value) && Number.isFinite(Date.parse(value)))
+        || Date.parse(finishedAt) < Date.parse(startedAt)) {
+      fail(400, '실전 연습 제출 시각과 회차를 확인해 주세요.');
+    }
+    attempts.add(attempt);
+    return {attempt, answer_attempt: answerAttempt, started_at: startedAt, finished_at: finishedAt,
+      ...practiceScore(record, fail)};
+  });
 }
 
 function checkInput(body, fail) {
@@ -119,6 +149,20 @@ export async function timedPractice({action, body, auth, db, limit, fail, env, f
   if (answerAttempt !== undefined && (!Number.isInteger(answerAttempt) || answerAttempt < 1
       || !Number.isInteger(attempt) || answerAttempt > attempt)) {
     fail(400, '연습 상태를 새로고침한 뒤 다시 시도해 주세요.');
+  }
+  if (action === 'restore-scores') {
+    const saved = await db('rpc/dju_algolab_timed_restore_scores', 'POST', {
+      p_student: auth.student_id, p_edition: TIMED_EDITION, p_scores: practiceHistory(body.scores, fail),
+    });
+    return {saved};
+  }
+  if (action === 'finish' && body.result !== undefined) {
+    if (attempt === undefined || answerAttempt === undefined) fail(400, '실전 연습 회차를 확인해 주세요.');
+    const {score, solved} = practiceScore(body.result, fail);
+    return db('rpc/dju_algolab_timed_submit', 'POST', {
+      p_student: auth.student_id, p_edition: TIMED_EDITION, p_attempt: attempt, p_answer_attempt: answerAttempt,
+      p_score: score, p_solved: solved,
+    });
   }
   const input = action === 'hint' ? checkInput(body, fail) : null;
   const run = await db('rpc/dju_algolab_timed_practice', 'POST', {

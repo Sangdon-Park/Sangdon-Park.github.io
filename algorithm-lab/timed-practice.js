@@ -8,7 +8,7 @@ const timed = {
   hintBank: null, hintRequest: null,
   nextAttempt: 0, pending: null, syncing: false, lastPhase: '', note: '', hintNote: '',
   enteringFullscreen: false, fullscreenNote: '', reviewing: false, questionKey: '',
-  submissions: [],
+  submissions: [], syncedScores: new Set(), scoreUpload: null,
 };
 
 function timedProblems(bank) {
@@ -114,7 +114,7 @@ function timedReadRun(data) {
   return {attempt, answerAttempt, startedAt, finishedAt, nextHintAt};
 }
 
-function timedApplyRun(run) {
+function timedApplyRun(run, report) {
   const current = timed.run;
   if (current && (!run || run.attempt < current.attempt
       || (run.attempt === current.attempt && current.finishedAt && !run.finishedAt))) return false;
@@ -129,19 +129,23 @@ function timedApplyRun(run) {
   }
   timed.run = run;
   timedLoadDraft();
-  if (run?.finishedAt && ((current?.attempt === run.attempt && !current.finishedAt) || Object.keys(saved.answers).length)) {
-    timedSaveSubmission(run);
+  if (run?.finishedAt) {
+    const snapshot = report?.run.attempt === run.attempt ? report : null;
+    if (snapshot || (current?.attempt === run.attempt && !current.finishedAt) || Object.keys(saved.answers).length) {
+      timedSaveSubmission(run, snapshot);
+    }
   }
   return true;
 }
 
-function timedAcceptRun(data) {
+function timedAcceptRun(data, report) {
   const server = Date.parse(data.serverNow);
   const run = timedReadRun(data);
   if (!Number.isFinite(server) || (data.state !== 'ready' && !run)) {
     throw new Error('연습 상태를 확인할 수 없습니다.');
   }
-  if (!timedApplyRun(run)) return;
+  if (run?.finishedAt && data.scoreSaved === true) timed.syncedScores.add(run.attempt);
+  if (!timedApplyRun(run, report)) return;
   timed.time = server;
   timed.anchor = performance.now();
   if (data.hintBank?.problems) timed.hintBank = data.hintBank;
@@ -155,6 +159,8 @@ function timedUseAccount(id, initialStatus) {
     timed.time = timed.nextAttempt = 0;
     timed.hints = {};
     timed.hintBank = timed.hintRequest = null;
+    timed.syncedScores.clear();
+    timed.scoreUpload = null;
     if (timed.pending === 'hint') timed.pending = null;
     $('timed-hint-question').value = '';
     timed.fullscreenNote = '';
@@ -176,6 +182,7 @@ function timedUseAccount(id, initialStatus) {
     try {
       timedAcceptRun(initialStatus);
       timedUpdate();
+      void timedSyncScores();
       return;
     } catch {}
   }
@@ -196,6 +203,8 @@ async function timedRequest(action) {
   const enteringPractice = action === 'start' || restarting;
   const attempt = timed.run?.attempt;
   const answerAttempt = timed.run?.answerAttempt;
+  const account = timed.account;
+  const report = action === 'finish' ? timedBuildReport(timed.run) : null;
   timed.syncing = true;
   if (action !== 'status') timed.pending = action;
   timed.note = '';
@@ -205,9 +214,12 @@ async function timedRequest(action) {
     if (enteringPractice && !await timedEnterFullscreen()) return;
     const data = await labRequest('timed-practice-' + action, {
       ...((restarting || action === 'finish') ? {attempt, answerAttempt} : {}),
+      ...(report ? {result: {score: report.score, solved: report.solved}} : {}),
       ...(action !== 'finish' && !timed.hintBank ? {includeHintBank: true} : {}),
     });
-    timedAcceptRun(data);
+    if (timed.account !== account || cloud.expired) return;
+    timedAcceptRun(data, report);
+    void timedSyncScores();
   } catch (error) {
     timed.note = error.status === 401
       ? '다시 실습 계정에 연결해 주세요.'
@@ -633,17 +645,45 @@ function timedRefreshSubmissions() {
   timed.submissions = records.sort((a, b) => b.run.attempt - a.run.attempt);
 }
 
-function timedSaveSubmission(run) {
+function timedSaveSubmission(run, report = null) {
   const key = timedSubmissionPrefix() + run.attempt;
   try {
     if (!localStorage.getItem(key)) {
-      localStorage.setItem(key, JSON.stringify(timedBuildReport(run)));
+      localStorage.setItem(key, JSON.stringify(report ? {...report, run} : timedBuildReport(run)));
       timedRefreshSubmissions();
     }
     return true;
   } catch {
     timed.note = timedSubmissionStorageNote;
     return false;
+  }
+}
+
+async function timedSyncScores() {
+  const session = cloud.session;
+  if (!session || session.student.id !== timed.account || cloud.expired || !navigator.onLine || timed.scoreUpload) return;
+  const pending = timed.submissions.flatMap(report => {
+    const run = timedReadRun(report.run);
+    if (!run?.finishedAt || timed.syncedScores.has(run.attempt)
+        || !Number.isFinite(report.score) || report.score < 0 || report.score > 100
+        || report.score !== Math.round(report.score * 10) / 10
+        || !Number.isInteger(report.solved) || report.solved < 0 || report.solved > 15) return [];
+    const {attempt, answerAttempt, startedAt, finishedAt} = run;
+    return [{attempt, answerAttempt, startedAt, finishedAt, score: report.score, solved: report.solved}];
+  });
+  if (!pending.length) return;
+  const upload = timed.scoreUpload = {};
+  try {
+    for (let offset = 0; offset < pending.length; offset += 50) {
+      const scores = pending.slice(offset, offset + 50);
+      await labRequest('timed-practice-restore-scores', {scores}, session.token);
+      if (cloud.session !== session || timed.scoreUpload !== upload) return;
+      for (const score of scores) timed.syncedScores.add(score.attempt);
+    }
+  } catch {
+    // A later status refresh retries browser-held scores.
+  } finally {
+    if (timed.scoreUpload === upload) timed.scoreUpload = null;
   }
 }
 
@@ -756,6 +796,7 @@ function initTimedPractice() {
   $('account-description').textContent = '실습 계정을 연결한 뒤 시간제한 없이 연습할 수 있습니다.';
   $('account-help').textContent = '같은 브라우저에서 답안을 이어서 풀 수 있습니다. AI에 질문할 때 현재 코드와 입력한 질문이 OpenAI로 전송됩니다.';
   $('account-submit').textContent = '실습 계정 연결';
+  $('timed-teacher-entry').hidden = false;
   timedUpdate();
   setInterval(timedUpdate, 500);
   document.addEventListener('visibilitychange', () => {
@@ -770,6 +811,7 @@ function initTimedPractice() {
     if (event.key?.startsWith(timedSubmissionPrefix())) {
       timedRefreshSubmissions();
       timedUpdate();
+      void timedSyncScores();
     }
     if (event.key === timedCacheKey() && event.newValue) {
       try {

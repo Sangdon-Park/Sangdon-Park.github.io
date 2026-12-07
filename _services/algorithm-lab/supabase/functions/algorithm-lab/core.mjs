@@ -187,6 +187,7 @@ export function createHandler({env,fetcher=fetch}){
         return respond({visits:await db('dju_site_visits?visited_at=gte.'+encodeURIComponent(since)+'&order=visited_at.desc,id.desc&limit=100&offset='+offset+'&select=id,visited_at,ip,path,referrer,browser,device')});
       }
       if(action==='admin-dashboard')return respond({students:await db('rpc/dju_algolab_dashboard','POST',{}),updated_at:new Date().toISOString()});
+      if(action==='admin-timed-dashboard')return respond(await db('rpc/dju_algolab_timed_dashboard','POST',{p_edition:TIMED_EDITION}));
       if(action==='admin-student'){
         if(!/^[0-9a-f-]{36}$/i.test(body.student_id||''))fail(400,'학생 식별자가 올바르지 않습니다.');
         return respond({...await state(body.student_id),submissions:await db(table('submissions')+'?student_id=eq.'+body.student_id+'&order=created_at.desc&limit=200&select=*')});

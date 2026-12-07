@@ -39,6 +39,12 @@
 @media (max-width: 360px) { .student-cards { grid-template-columns: 1fr; } }
 
 #problem-overview[hidden], #problem-detail-empty[hidden], #problem-empty[hidden] { display: none; }
+.admin-view-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 8px; }
+.admin-view-tabs a { padding: 7px 12px; border: 1px solid #405a7d; border-radius: 6px; text-decoration: none; }
+.admin-view-tabs a[aria-current="page"] { background: #294e3b; border-color: #76b896; color: #e3f8ea; font-weight: 700; }
+#admin-timed-view .admin-stats { grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); }
+#admin-timed-view th, #timed-admin-history th { white-space: nowrap; }
+#timed-admin-history .student-table-wrap { margin-top: 14px; }
 .student-sort-controls[hidden] { display: none; }
 .problem-tools, .problem-detail-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; margin: 18px 0; }
 .problem-tools input, .problem-tools select, .problem-detail-tools select { min-width: 0; padding: 9px; border: 1px solid #405a7d; border-radius: 5px; background: #192b44; color: #dce8f9; font: inherit; font-size: 12px; }

@@ -42,6 +42,8 @@ async function run() {
   const browserErrors = [];
   const actions = [];
   const hintRequests = [];
+  const runHistory = new Map();
+  const restoreRequests = [];
   let now = Date.parse('2026-12-07T10:00:00+09:00');
   let started, finished, next, attempt, answerAttempt;
   let rejectFirstFreshStart = true;
@@ -54,11 +56,29 @@ async function run() {
   const makeState = (state = !started ? 'ready' : finished ? 'complete' : 'active') => ({
     state, serverNow: iso(now), attempt, answerAttempt, startedAt: iso(started), finishedAt: iso(finished), nextHintAt: iso(next),
   });
+  const addRun = () => runHistory.set(attempt, {attempt, answerAttempt, startedAt: iso(started),
+    finishedAt: null, score: null, solved: null});
   page.on('pageerror', error => browserErrors.push(error.message));
   try {
     await context.route(localClassroom, async route => {
       const body = route.request().postDataJSON();
       actions.push(body.action);
+      if (body.action === 'admin-login') {
+        if (body.password !== 'admin-browser-only') return route.fulfill({status:401,json:{error:'비밀번호를 확인하세요.'}});
+        return route.fulfill({json:{token:'admin-fixture'}});
+      }
+      if (body.action === 'admin-timed-dashboard') {
+        assert.equal(route.request().headers().authorization, 'Bearer admin-fixture');
+        const attempts = [...runHistory.values()].reverse();
+        return route.fulfill({json:{updated_at:iso(now),students:[
+          {...student, attempts},
+          {id:'active', section:'01', name:'진행학생', student_no:'10000001',
+            attempts:[{attempt:1, answerAttempt:1, startedAt:iso(now), finishedAt:null, score:null, solved:null}]},
+          {id:'legacy', section:'02', name:'이전학생', student_no:'20000001',
+            attempts:[{attempt:1, answerAttempt:1, startedAt:iso(now-4000), finishedAt:iso(now-2000), score:null, solved:null}]},
+          {id:'no-run', section:'02', name:'미시작학생', student_no:'20000002', attempts:[]},
+        ]}});
+      }
       if (body.action === 'enter' || body.action === 'state') {
         if (body.action === 'enter') {
           assert.equal(body.mode, 'timed');
@@ -71,6 +91,7 @@ async function run() {
         started = now;
         attempt = answerAttempt = 1;
         next = now;
+        addRun();
       }
       if (['timed-practice-restart', 'timed-practice-restart-fresh'].includes(body.action)) {
         assert.equal(body.attempt, attempt);
@@ -84,11 +105,31 @@ async function run() {
         finished = undefined;
         attempt++;
         if (body.action.endsWith('-fresh')) answerAttempt = attempt;
+        addRun();
       }
       if (body.action === 'timed-practice-finish') {
         assert.equal(body.attempt, attempt);
         assert.equal(body.answerAttempt, answerAttempt);
         finished = now;
+        const expected = [{score:6.7,solved:1},{score:1.7,solved:0},{score:0,solved:0}];
+        assert.deepEqual(body.result, expected[attempt-1]);
+        assert.equal(Object.hasOwn(body, 'answers'), false);
+        Object.assign(runHistory.get(attempt), {finishedAt: iso(finished), ...body.result});
+        return route.fulfill({json:{...makeState(), scoreSaved:true}});
+      }
+      if (body.action === 'timed-practice-restore-scores') {
+        restoreRequests.push(body.scores);
+        let restored = 0;
+        for (const score of body.scores) {
+          assert.deepEqual(Object.keys(score).sort(), ['answerAttempt','attempt','finishedAt','score','solved','startedAt']);
+          const run = runHistory.get(score.attempt);
+          if (run && run.score === null && run.startedAt === score.startedAt && run.finishedAt === score.finishedAt
+              && run.answerAttempt === score.answerAttempt) {
+            Object.assign(run,{score:score.score,solved:score.solved});
+            restored++;
+          }
+        }
+        return route.fulfill({json:{saved:restored}});
       }
       if (body.action === 'timed-practice-hint') {
         hintRequests.push(body);
@@ -155,6 +196,7 @@ async function run() {
 
     await page.goto(base + '/algorithm-lab/?mode=timed');
     await page.locator('#account-dialog[open]').waitFor();
+    assert.equal(await page.locator('#timed-teacher-entry').getAttribute('href'), 'admin.html?view=timed');
     assert.deepEqual(await colors(page.locator('html')), [examGreen, examInk, examInk]);
     assert.deepEqual(await colors(page.locator('#account-dialog')), [examGreen, examInk, examLine]);
     assert.equal((await colors(page.locator('#account-dialog'), '::backdrop'))[0], 'rgba(0, 0, 0, 0)');
@@ -460,8 +502,12 @@ async function run() {
       delete old.run.answerAttempt;
       localStorage.setItem(timedCacheKey(), JSON.stringify(old));
     });
+    Object.assign(runHistory.get(1), {score:null, solved:null});
     await page.reload();
     await page.locator('#timed-submissions').waitFor();
+    await page.waitForFunction(() => timed.syncedScores.has(1));
+    assert.ok(restoreRequests.some(records => records.some(item => item.attempt === 1 && item.score === 6.7)));
+    assert.equal(runHistory.get(1).score, 6.7);
     await page.locator('#timed-restart:enabled').click();
     await fullscreen();
     await page.waitForFunction(() => timed.run.attempt === 2 && timedCanWork());
@@ -529,8 +575,44 @@ async function run() {
     assert.deepEqual(await page.locator('#problems .problem-id').allTextContents(), ['6-2', '6-3', '6-4']);
     assert.equal(await page.locator('#timed-panel').isVisible(), false);
     assert.equal((await colors(page.locator('html')))[0], 'rgb(13, 18, 28)');
+
+    await page.goto(base + '/algorithm-lab/admin.html?view=timed');
+    await page.locator('#admin-login-panel').waitFor();
+    assert.equal(await page.locator('#admin-workspace').isVisible(), false);
+    await page.locator('#admin-password').fill('incorrect');
+    await page.locator('#admin-login-submit').click();
+    await page.waitForFunction(() => document.getElementById('admin-login-error').textContent.includes('비밀번호'));
+    assert.equal(actions.includes('admin-timed-dashboard'), false);
+    await page.locator('#admin-password').fill('admin-browser-only');
+    await page.locator('#admin-login-submit').click();
+    await page.locator('#timed-admin-rows tr').first().waitFor();
+    assert.equal(await page.locator('#admin-standard-view').isVisible(), false);
+    assert.equal(await page.locator('#timed-admin-total').innerText(), '4명');
+    assert.equal(await page.locator('#timed-admin-active').innerText(), '1명');
+    assert.equal(await page.locator('#timed-admin-complete').innerText(), '2명');
+    assert.equal(await page.locator('#timed-admin-retries').innerText(), '2회');
+    assert.equal(await page.locator('#timed-admin-average').innerText(), '0.0점');
+    assert.equal(await page.locator('#timed-admin-average-count').innerText(), '1명 집계');
+    assert.match(await page.locator('#timed-admin-rows tr').first().innerText(), /0\.0점\s+6\.7점\s+2회/);
+    await page.getByRole('button', {name: student.name + ' 회차별 기록'}).click();
+    const history = page.locator('#timed-admin-history[open]');
+    await history.waitFor();
+    assert.match(await history.innerText(), /3회차\s+빈 코드로 시작/);
+    assert.match(await history.innerText(), /2회차\s+이전 답안으로 이어서 풀기/);
+    assert.match(await history.innerText(), /1회차\s+첫 연습/);
+    await page.locator('#timed-admin-history-close').click();
+    await page.locator('#timed-admin-section').selectOption('02');
+    assert.equal(await page.locator('#timed-admin-total').innerText(), '2명');
+    assert.match(await page.locator('#timed-admin-rows').innerText(), /미수집/);
+    assert.match(await page.locator('#timed-admin-rows').innerText(), /미시작/);
+    assert.equal(await page.locator('#timed-admin-average').innerText(), '—');
+    await page.locator('#timed-admin-search').fill('20000002');
+    assert.equal(await page.locator('#timed-admin-rows tr').count(), 1);
+    await page.locator('#admin-logout').click();
+    await page.locator('#admin-login-panel').waitFor();
+    assert.equal(await page.locator('#timed-admin-rows tr').count(), 0);
     assert.deepEqual(browserErrors, []);
-    console.log('Browser follow-up starter hints (Python, C, Java), cooldown, fullscreen, restarts and exports passed.');
+    console.log('Browser starter hints, fullscreen, saved submissions, admin login, scores and retry history passed.');
   } finally {
     await browser.close();
     await new Promise(resolve => server.close(resolve));
