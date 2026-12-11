@@ -1,19 +1,25 @@
 {
   "repo": "Sangdon-Park/Sangdon-Park.github.io",
-  "synced_at": "2026-12-10T14:30:02Z",
+  "synced_at": "2026-12-11T15:10:52Z",
   "views": {
-    "count": 4,
-    "uniques": 1
+    "count": 5,
+    "uniques": 2
   },
   "clones": {
-    "count": 344,
-    "uniques": 131
+    "count": 332,
+    "uniques": 122
   },
   "top_paths": [
     {
       "path": "/Sangdon-Park/Sangdon-Park.github.io",
       "title": "Overview",
       "count": 2,
+      "uniques": 1
+    },
+    {
+      "path": "/Sangdon-Park/Sangdon-Park.github.io/blob/main/25",
+      "title": "/blob/main/25",
+      "count": 1,
       "uniques": 1
     },
     {
@@ -33,6 +39,11 @@
     {
       "referrer": "github.com",
       "count": 2,
+      "uniques": 1
+    },
+    {
+      "referrer": "Google",
+      "count": 1,
       "uniques": 1
     }
   ]
