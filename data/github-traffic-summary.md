@@ -1,14 +1,14 @@
 # GitHub Traffic Summary
 
 - Repository: `Sangdon-Park/Sangdon-Park.github.io`
-- Last Synced (UTC): `2026-12-13T13:31:00Z`
+- Last Synced (UTC): `2026-12-14T14:12:26Z`
 
 ## Last 14 Days
 
 | Metric | Count | Unique |
 |---|---:|---:|
 | Views | 5 | 2 |
-| Clones | 319 | 117 |
+| Clones | 336 | 125 |
 
 ## Daily Views
 
@@ -313,6 +313,8 @@
 | 2026-12-09 | 1 | 1 |
 | 2026-12-10 | 0 | 0 |
 | 2026-12-11 | 0 | 0 |
+| 2026-12-12 | 0 | 0 |
+| 2026-12-13 | 0 | 0 |
 
 ## Daily Clones
 
@@ -617,6 +619,8 @@
 | 2026-12-09 | 14 | 7 |
 | 2026-12-10 | 18 | 11 |
 | 2026-12-11 | 3 | 3 |
+| 2026-12-12 | 18 | 13 |
+| 2026-12-13 | 13 | 8 |
 
 ## Top Paths
 
