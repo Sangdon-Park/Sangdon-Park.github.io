@@ -1,14 +1,14 @@
 # GitHub Traffic Summary
 
 - Repository: `Sangdon-Park/Sangdon-Park.github.io`
-- Last Synced (UTC): `2026-12-20T05:06:04Z`
+- Last Synced (UTC): `2026-12-21T05:44:21Z`
 
 ## Last 14 Days
 
 | Metric | Count | Unique |
 |---|---:|---:|
-| Views | 5 | 2 |
-| Clones | 332 | 130 |
+| Views | 2 | 2 |
+| Clones | 348 | 134 |
 
 ## Daily Views
 
@@ -320,6 +320,7 @@
 | 2026-12-16 | 0 | 0 |
 | 2026-12-17 | 0 | 0 |
 | 2026-12-18 | 0 | 0 |
+| 2026-12-19 | 0 | 0 |
 
 ## Daily Clones
 
@@ -631,19 +632,18 @@
 | 2026-12-16 | 17 | 11 |
 | 2026-12-17 | 27 | 14 |
 | 2026-12-18 | 9 | 7 |
+| 2026-12-19 | 21 | 12 |
 
 ## Top Paths
 
 | Path | Title | Views | Unique |
 |---|---|---:|---:|
-| /Sangdon-Park/Sangdon-Park.github.io | Overview | 2 | 1 |
+| /Sangdon-Park/Sangdon-Park.github.io | Overview | 1 | 1 |
 | /Sangdon-Park/Sangdon-Park.github.io/blob/main/25 | /blob/main/25 | 1 | 1 |
-| /Sangdon-Park/Sangdon-Park.github.io/blob/main/hackathon/index.html | /blob/main/hackathon/index.html | 1 | 1 |
-| /Sangdon-Park/Sangdon-Park.github.io/tree/main/hackathon | /tree/main/hackathon | 1 | 1 |
 
 ## Top Referrers
 
 | Referrer | Views | Unique |
 |---|---:|---:|
-| github.com | 2 | 1 |
 | Google | 1 | 1 |
+| github.com | 1 | 1 |

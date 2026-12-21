@@ -1,19 +1,19 @@
 {
   "repo": "Sangdon-Park/Sangdon-Park.github.io",
-  "synced_at": "2026-12-20T05:06:04Z",
+  "synced_at": "2026-12-21T05:44:21Z",
   "views": {
-    "count": 5,
+    "count": 2,
     "uniques": 2
   },
   "clones": {
-    "count": 332,
-    "uniques": 130
+    "count": 348,
+    "uniques": 134
   },
   "top_paths": [
     {
       "path": "/Sangdon-Park/Sangdon-Park.github.io",
       "title": "Overview",
-      "count": 2,
+      "count": 1,
       "uniques": 1
     },
     {
@@ -21,28 +21,16 @@
       "title": "/blob/main/25",
       "count": 1,
       "uniques": 1
-    },
-    {
-      "path": "/Sangdon-Park/Sangdon-Park.github.io/blob/main/hackathon/index.html",
-      "title": "/blob/main/hackathon/index.html",
-      "count": 1,
-      "uniques": 1
-    },
-    {
-      "path": "/Sangdon-Park/Sangdon-Park.github.io/tree/main/hackathon",
-      "title": "/tree/main/hackathon",
-      "count": 1,
-      "uniques": 1
     }
   ],
   "top_referrers": [
     {
-      "referrer": "github.com",
-      "count": 2,
+      "referrer": "Google",
+      "count": 1,
       "uniques": 1
     },
     {
-      "referrer": "Google",
+      "referrer": "github.com",
       "count": 1,
       "uniques": 1
     }
