@@ -1,7 +1,7 @@
 {
   "repo": "Sangdon-Park/Sangdon-Park.github.io",
   "created_at": "2026-03-02T00:00:00Z",
-  "updated_at": "2026-12-31T06:27:12Z",
+  "updated_at": "2027-01-01T06:59:15Z",
   "views_by_day": {
     "2026-02-16": {
       "count": 0,
@@ -1268,6 +1268,10 @@
       "uniques": 0
     },
     "2026-12-29": {
+      "count": 0,
+      "uniques": 0
+    },
+    "2026-12-30": {
       "count": 0,
       "uniques": 0
     }
@@ -2540,6 +2544,10 @@
     "2026-12-29": {
       "count": 17,
       "uniques": 11
+    },
+    "2026-12-30": {
+      "count": 6,
+      "uniques": 5
     }
   },
   "snapshots": [
@@ -4974,18 +4982,26 @@
       "views_uniques": 0,
       "clones_count": 211,
       "clones_uniques": 78
+    },
+    {
+      "date": "2027-01-01",
+      "synced_at": "2027-01-01T06:59:15Z",
+      "views_count": 0,
+      "views_uniques": 0,
+      "clones_count": 200,
+      "clones_uniques": 71
     }
   ],
   "latest": {
     "repo": "Sangdon-Park/Sangdon-Park.github.io",
-    "synced_at": "2026-12-31T06:27:12Z",
+    "synced_at": "2027-01-01T06:59:15Z",
     "views": {
       "count": 0,
       "uniques": 0
     },
     "clones": {
-      "count": 211,
-      "uniques": 78
+      "count": 200,
+      "uniques": 71
     },
     "top_paths": [],
     "top_referrers": []
